@@ -2373,6 +2373,68 @@ describe('Query', function() {
     assert.equal(res.name, 'replaced');
   });
 
+  describe('transform with findOneAndUpdate, findOneAndReplace and findOneAndDelete (gh-16770)', function() {
+    it('supports a transform that changes the result type', async function() {
+      // Arrange
+      const { User, user } = await createTestContext();
+      const userId = user._id.toString();
+
+      // Act
+      const usersById = await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }, { returnDocument: 'after' })
+        .transform(res => new Map([[res._id.toString(), res]]));
+
+      // Assert
+      assert.ok(usersById instanceof Map);
+      assert.deepStrictEqual([...usersById.keys()], [userId]);
+      assert.ok(usersById.get(userId) instanceof User);
+      assert.strictEqual(usersById.get(userId).name, 'Jane');
+    });
+
+    it('calls the transform once with the lean result', async function() {
+      // Arrange
+      const { User, user, transform, getTransformArgs } = await createTestContext();
+
+      // Act
+      await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }).lean().transform(transform);
+      await User.findOneAndReplace({ _id: user._id }, { name: 'Jack' }).lean().transform(transform);
+      await User.findOneAndDelete({ _id: user._id }).lean().transform(transform);
+
+      // Assert
+      const transformArgs = getTransformArgs();
+      assert.deepStrictEqual(transformArgs.map(res => res.name), ['John', 'Jane', 'Jack']);
+      assert.ok(transformArgs.every(res => !(res instanceof User)));
+    });
+
+    it('calls the transform once with the hydrated result if `includeResultMetadata` is set', async function() {
+      // Arrange
+      const { User, user, transform, getTransformArgs } = await createTestContext();
+      const options = { includeResultMetadata: true };
+
+      // Act
+      await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }, options).transform(transform);
+      await User.findOneAndReplace({ _id: user._id }, { name: 'Jack' }, options).transform(transform);
+      await User.findOneAndDelete({ _id: user._id }, options).transform(transform);
+
+      // Assert
+      const transformArgs = getTransformArgs();
+      assert.deepStrictEqual(transformArgs.map(res => res.value.name), ['John', 'Jane', 'Jack']);
+      assert.ok(transformArgs.every(res => res.value instanceof User));
+    });
+
+    async function createTestContext() {
+      const User = db.model('User', new Schema({ name: String }));
+      const user = await User.create({ name: 'John' });
+
+      const transformArgs = [];
+      const transform = res => {
+        transformArgs.push(res);
+        return res;
+      };
+
+      return { User, user, transform, getTransformArgs: () => transformArgs };
+    }
+  });
+
   it('transform with for/await and cursor', async function() {
     const Model = db.model('Test', new Schema({ name: String }));
 

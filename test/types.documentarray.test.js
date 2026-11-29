@@ -1468,6 +1468,160 @@ describe('types.documentarray', function() {
     }
   });
 
+  describe('document array reassigned with existing subdocs', function() {
+    function getModel() {
+      const schema = new mongoose.Schema({
+        items: [{ name: String, qty: Number, tags: [{ label: String }] }]
+      });
+      return db.model('Test', schema);
+    }
+
+    async function createDoc(Test) {
+      return Test.create({
+        items: [
+          { name: 'apple', qty: 1, tags: [{ label: 'a1' }, { label: 'a2' }] },
+          { name: 'pear', qty: 2, tags: [{ label: 'p1' }] },
+          { name: 'fig', qty: 3, tags: [] }
+        ]
+      });
+    }
+
+    it('tracks changes under the new index after assigning reordered plain objects', async function() {
+      const Test = getModel();
+      const doc = await createDoc(Test);
+      const pear = doc.items[1];
+
+      doc.items = doc.items.map(item => item.toObject()).reverse();
+      await doc.save();
+
+      // only the subdoc that stays at the same index is reused (gh-16673)
+      assert.ok(doc.items[1] === pear);
+      assert.deepStrictEqual(doc.items.map(item => item.__index), [0, 1, 2]);
+
+      doc.items[2].qty = 100;
+      doc.items[0].name = 'FIG';
+      assert.deepStrictEqual(doc.$getChanges().$set, { 'items.2.qty': 100, 'items.0.name': 'FIG' });
+      await doc.save();
+
+      const fetched = await Test.findById(doc._id).orFail().lean();
+      assert.deepStrictEqual(fetched.items.map(item => `${item.name}=${item.qty}`), ['FIG=3', 'pear=2', 'apple=100']);
+    });
+
+    it('tracks changes under the new index after setting a lean() copy with an element removed', async function() {
+      const Test = getModel();
+      const doc = await createDoc(Test);
+
+      const { items } = await Test.findById(doc._id).orFail().lean();
+      doc.set({ items: items.slice(1) });
+      await doc.save();
+
+      doc.items[0].qty = 20;
+      await doc.save();
+
+      const fetched = await Test.findById(doc._id).orFail().lean();
+      assert.deepStrictEqual(fetched.items.map(item => `${item.name}=${item.qty}`), ['pear=20', 'fig=3']);
+    });
+
+    it('tracks changes under the new index for nested document arrays', async function() {
+      const Test = getModel();
+      const doc = await createDoc(Test);
+
+      doc.items = doc.items.map(item => item.toObject()).reverse();
+      doc.items[2].tags = doc.items[2].tags.map(tag => tag.toObject()).reverse();
+      await doc.save();
+
+      doc.items[2].tags[1].label = 'A1';
+      doc.items[1].tags[0].label = 'P1';
+      assert.deepStrictEqual(doc.$getChanges().$set, { 'items.2.tags.1.label': 'A1', 'items.1.tags.0.label': 'P1' });
+      await doc.save();
+
+      const fetched = await Test.findById(doc._id).orFail().lean();
+      assert.deepStrictEqual(fetched.items.map(item => item.tags.map(tag => tag.label)), [[], ['P1'], ['a2', 'A1']]);
+    });
+
+    it('does not put the same subdoc at two positions when an _id is listed twice', async function() {
+      const Test = getModel();
+      const doc = await createDoc(Test);
+
+      const pear = doc.items[1].toObject();
+      doc.items = [pear, pear];
+      assert.ok(doc.items[0] !== doc.items[1]);
+      assert.deepStrictEqual(doc.items.map(item => item.__index), [0, 1]);
+      await doc.save();
+
+      doc.items[1].qty = 200;
+      assert.strictEqual(doc.items[0].qty, 2);
+      await doc.save();
+
+      const fetched = await Test.findById(doc._id).orFail().lean();
+      assert.deepStrictEqual(fetched.items.map(item => item.qty), [2, 200]);
+    });
+
+    it('deleteOne() removes a reused subdoc from the new array', async function() {
+      const Test = getModel();
+      const doc = await createDoc(Test);
+
+      // unchanged copy, so `items` isn't modified and only the subdocs are reused
+      doc.items = doc.items.map(item => item.toObject());
+      assert.ok(doc.items[0].parentArray() === doc.items);
+      doc.items[0].deleteOne();
+      assert.deepStrictEqual(doc.items.map(item => item.name), ['pear', 'fig']);
+      await doc.save();
+
+      const fetched = await Test.findById(doc._id).orFail().lean();
+      assert.deepStrictEqual(fetched.items.map(item => item.name), ['pear', 'fig']);
+    });
+
+    it('deleteOne() removes a subdoc from the new array after assigning a copy of the subdocs', async function() {
+      const Test = getModel();
+      const doc = await createDoc(Test);
+
+      doc.items = doc.items.slice();
+      assert.ok(doc.items[0].parentArray() === doc.items);
+      doc.items[0].deleteOne();
+      assert.deepStrictEqual(doc.items.map(item => item.name), ['pear', 'fig']);
+      await doc.save();
+
+      const fetched = await Test.findById(doc._id).orFail().lean();
+      assert.deepStrictEqual(fetched.items.map(item => item.name), ['pear', 'fig']);
+    });
+
+    it('deleteOne() on a nested subdoc of a reused subdoc removes it from the current array', async function() {
+      const Test = getModel();
+      const doc = await createDoc(Test);
+
+      doc.items = doc.items.map(item => item.toObject()).slice(1);
+      await doc.save();
+
+      assert.ok(doc.items[0].tags[0].parentArray() === doc.items[0].tags);
+      doc.items[0].tags[0].deleteOne();
+      assert.strictEqual(doc.items[0].tags.length, 0);
+      await doc.save();
+
+      const fetched = await Test.findById(doc._id).orFail().lean();
+      assert.deepStrictEqual(fetched.items.map(item => item.tags.length), [0, 0]);
+    });
+
+    it('leaves existing subdocs untouched when casting the new array fails', async function() {
+      const schema = new mongoose.Schema({
+        items: [new mongoose.Schema({ name: String, qty: Number }, { strict: 'throw' })]
+      });
+      const Test = db.model('Test', schema);
+      const doc = await Test.create({ items: [{ name: 'apple', qty: 1 }, { name: 'pear', qty: 2 }] });
+      const items = doc.items;
+
+      // `bogus` is not in the schema, so casting the second element throws
+      doc.items = [doc.items[0].toObject(), { name: 'fig', bogus: true }];
+      assert.ok(doc.validateSync().errors['items']);
+
+      assert.ok(doc.items === items);
+      assert.deepStrictEqual(doc.items.map(item => item.__index), [0, 1]);
+      assert.ok(doc.items[0].parentArray() === items);
+      doc.items[1].qty = 20;
+      assert.deepStrictEqual(doc.$getChanges().$set, { 'items.1.qty': 20 });
+    });
+  });
+
   it('clones subdoc when same subdoc reference appears multiple times in array (gh-15973)', async function() {
     const childSchema = new mongoose.Schema({
       id: Number,
@@ -2048,5 +2202,122 @@ describe('types.documentarray', function() {
     function getPopulatedLocationIds(trip) {
       return trip.populated('stops.location').map(id => id.toString());
     }
+  });
+
+  describe('overwriting a document array (gh-16673)', function() {
+    let Test;
+
+    beforeEach(function() {
+      Test = db.model('Test', new Schema({ items: [{ name: String, qty: Number }] }));
+    });
+
+    it('takes linear time in the array length', function() {
+      const arraySize = 10000;
+      const rawItems = [];
+      for (let i = 0; i < arraySize; ++i) {
+        rawItems.push({ _id: new mongoose.Types.ObjectId(), name: 'n' + i, qty: i });
+      }
+      const rawDoc = { _id: new mongoose.Types.ObjectId(), items: rawItems };
+
+      const cases = {
+        'plain objects with string _ids': rawItems.map(item => ({ _id: item._id.toString(), name: item.name, qty: item.qty + 1 })),
+        'plain objects with same _ids and different data': rawItems.map(item => ({ _id: item._id, name: item.name, qty: item.qty + 1 })),
+        'plain objects with same _ids and same data': rawItems.map(item => ({ _id: item._id, name: item.name, qty: item.qty }))
+      };
+      for (const [name, items] of Object.entries(cases)) {
+        const doc = Test.hydrate(rawDoc);
+
+        const start = Date.now();
+        doc.items = items;
+        const elapsed = Date.now() - start;
+
+        assert.strictEqual(doc.items.length, arraySize);
+        assert.strictEqual(doc.items[arraySize - 1].qty, items[arraySize - 1].qty);
+        assert.ok(elapsed < 1000, `${name}: setting ${arraySize} subdocs took ${elapsed}ms`);
+      }
+    });
+
+    it('keeps existing subdocs when setting the array to the same data', function() {
+      const doc = Test.hydrate({
+        _id: new mongoose.Types.ObjectId(),
+        items: [
+          { _id: new mongoose.Types.ObjectId(), name: 'a', qty: 1 },
+          { _id: new mongoose.Types.ObjectId(), name: 'b', qty: 2 },
+          { _id: new mongoose.Types.ObjectId(), name: 'c', qty: 3 }
+        ]
+      });
+      const [a, b, c] = doc.items;
+
+      doc.items = doc.toObject().items;
+
+      assert.strictEqual(doc.items[0], a);
+      assert.strictEqual(doc.items[1], b);
+      assert.strictEqual(doc.items[2], c);
+      assert.deepStrictEqual(doc.modifiedPaths(), []);
+      assert.deepStrictEqual(doc.$getChanges(), {});
+
+      assert.strictEqual(a.parentArray(), doc.items);
+      a.deleteOne();
+      assert.deepStrictEqual(doc.items.map(item => item.name), ['b', 'c']);
+      assert.deepStrictEqual(doc.$getChanges(), {
+        $pull: { items: { _id: { $in: [a._id] } } },
+        $inc: { __v: 1 }
+      });
+    });
+
+    it('moves unchanged subdocs at the same index to the new array when some elements\' data changed', function() {
+      const doc = Test.hydrate({
+        _id: new mongoose.Types.ObjectId(),
+        items: [
+          { _id: new mongoose.Types.ObjectId(), name: 'a', qty: 1 },
+          { _id: new mongoose.Types.ObjectId(), name: 'b', qty: 2 },
+          { _id: new mongoose.Types.ObjectId(), name: 'c', qty: 3 }
+        ]
+      });
+      const [a, b, c] = doc.items;
+
+      const items = doc.toObject().items;
+      items[1].qty = 20;
+      delete items[2].name;
+      doc.items = items;
+
+      assert.strictEqual(doc.items[0], a);
+      assert.strictEqual(a.parentArray(), doc.items);
+      assert.notStrictEqual(doc.items[1], b);
+      assert.strictEqual(doc.items[1].qty, 20);
+      // Overwriting shouldn't keep fields from the old subdoc, see gh-5523
+      assert.notStrictEqual(doc.items[2], c);
+      assert.strictEqual(doc.items[2].name, undefined);
+      assert.strictEqual(doc.items[2].qty, 3);
+    });
+
+    it('does not reuse subdocs that moved to a different index', async function() {
+      const doc = await Test.create({ items: [{ name: 'a', qty: 1 }, { name: 'b', qty: 2 }] });
+
+      doc.items = [{ name: 'z', qty: 0 }, ...doc.toObject().items];
+      await doc.save();
+      doc.items[1].qty = 100;
+      await doc.save();
+
+      const fromDb = await Test.findById(doc._id).lean().orFail();
+      assert.deepStrictEqual(fromDb.items.map(item => item.qty), [0, 100, 2]);
+    });
+
+    it('leaves existing subdocs in the existing array if casting a later element fails', function() {
+      const Test1 = db.model('Test1', new Schema({
+        items: [new Schema({ name: String }, { strict: 'throw' })]
+      }));
+      const doc = Test1.hydrate({
+        _id: new mongoose.Types.ObjectId(),
+        items: [{ _id: new mongoose.Types.ObjectId(), name: 'a' }]
+      });
+      const prevItems = doc.items;
+      const [a] = doc.items;
+
+      doc.items = [{ _id: a._id, name: 'a' }, { notInSchema: 1 }];
+
+      assert.strictEqual(doc.items, prevItems);
+      assert.strictEqual(a.parentArray(), prevItems);
+    });
   });
 });

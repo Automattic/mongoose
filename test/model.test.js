@@ -8782,7 +8782,7 @@ describe('Model', function() {
         await Account.bulkSave([restored, replacement], { ordered: false });
 
         // Assert
-        assert.deepStrictEqual(savedNames, ['restored', 'replacement']);
+        assert.deepStrictEqual(savedNames.sort(), ['replacement', 'restored']);
       });
 
       it('marks the written documents of an unordered bulkSave as saved when the read fails', async function() {

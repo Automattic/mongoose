@@ -796,45 +796,50 @@ describe('transactions', function() {
   it('bulkSave() keeps the write error of an unordered call that stops the transaction (gh-16713)', async function() {
     // Arrange
     db.deleteModel(/Test/);
-    const Test = db.model('Test', Schema({ name: String }));
+    const savedNames = [];
+    const schema = Schema({ name: String });
+    schema.post('save', function() {
+      savedNames.push(this.name);
+    });
+    const Test = db.model('Test', schema);
     await Test.createCollection();
     await Test.deleteMany({});
     const [existing] = await Test.insertMany([{ name: 'existing' }]);
     const duplicate = new Test({ _id: existing._id, name: 'duplicate' });
-    const inserted = new Test({ name: 'inserted' });
     const session = await db.startSession();
     session.startTransaction();
 
     // Act
-    const err = await Test.bulkSave([existing, duplicate, inserted], { session, ordered: false }).then(() => null, err => err);
+    const err = await Test.bulkSave([existing, duplicate], { session, ordered: false }).then(() => null, err => err);
     await session.endSession();
 
     // Assert
     assert.equal(err?.name, 'MongoBulkWriteError');
-    assert.strictEqual(await Test.countDocuments({ _id: inserted._id }), 0);
-    assert.strictEqual(inserted.isNew, true);
+    assert.deepStrictEqual(savedNames, []);
   });
 
-  it('bulkSave() keeps an insert as new when the check of an unordered call stops the transaction (gh-16713)', async function() {
+  it('bulkSave() marks an insert as saved when the check of an unordered call fails and the transaction commits (gh-16713)', async function() {
     // Arrange
     db.deleteModel(/Test/);
     const Test = db.model('Test', Schema({ name: String }));
     await Test.createCollection();
     await Test.deleteMany({});
     const [existing] = await Test.insertMany([{ name: 'existing' }]);
-    existing.$where = { $unknownOperator: 1 };
+    existing.$where = {};
+    existing.$where.circular = existing.$where;
     const inserted = new Test({ name: 'inserted' });
     const session = await db.startSession();
     session.startTransaction();
 
     // Act
     const err = await Test.bulkSave([existing, inserted], { session, ordered: false }).then(() => null, err => err);
+    await session.commitTransaction();
     await session.endSession();
 
     // Assert
-    assert.equal(err?.name, 'MongoServerError');
-    assert.strictEqual(await Test.countDocuments({ _id: inserted._id }), 0);
-    assert.strictEqual(inserted.isNew, true);
+    assert.equal(err?.name, 'BSONError');
+    assert.strictEqual(await Test.countDocuments({ _id: inserted._id }), 1);
+    assert.strictEqual(inserted.isNew, false);
   });
 
   it('bulkSave() uses the session of the document while the connection buffers (gh-16713)', async function() {

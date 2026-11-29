@@ -793,6 +793,25 @@ describe('transactions', function() {
     assert.strictEqual(err, null);
   });
 
+  it('bulkSave() keeps the write error of an unordered call that stops the transaction (gh-16713)', async function() {
+    // Arrange
+    db.deleteModel(/Test/);
+    const Test = db.model('Test', Schema({ name: String }));
+    await Test.createCollection();
+    await Test.deleteMany({});
+    const [existing] = await Test.insertMany([{ name: 'existing' }]);
+    const duplicate = new Test({ _id: existing._id, name: 'duplicate' });
+    const session = await db.startSession();
+    session.startTransaction();
+
+    // Act
+    const err = await Test.bulkSave([existing, duplicate], { session, ordered: false }).then(() => null, err => err);
+    await session.endSession();
+
+    // Assert
+    assert.equal(err?.name, 'MongoBulkWriteError');
+  });
+
   it('bulkSave() uses the session of the document while the connection buffers (gh-16713)', async function() {
     // Arrange
     db.deleteModel(/Test/);

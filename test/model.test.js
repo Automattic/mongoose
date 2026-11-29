@@ -8771,6 +8771,36 @@ describe('Model', function() {
         assert.deepStrictEqual(savedNames, ['inserted']);
       });
 
+      it('finds a document with no changes that a write of the same unordered bulkSave stores', async function() {
+        // Arrange
+        const { Account, savedNames } = createTestContext();
+        const [restored] = await Account.insertMany([{ name: 'restored' }]);
+        await Account.collection.deleteOne({ _id: restored._id });
+        const replacement = new Account({ _id: restored._id, name: 'replacement' });
+
+        // Act
+        await Account.bulkSave([restored, replacement], { ordered: false });
+
+        // Assert
+        assert.deepStrictEqual(savedNames, ['restored', 'replacement']);
+      });
+
+      it('marks the written documents of an unordered bulkSave as saved when the read fails', async function() {
+        // Arrange
+        const { Account, savedNames } = createTestContext();
+        const [existing] = await Account.insertMany([{ name: 'existing' }]);
+        existing.$where = { $unknownOperator: 1 };
+        const inserted = new Account({ name: 'inserted' });
+
+        // Act
+        const err = await Account.bulkSave([existing, inserted], { ordered: false }).then(() => null, err => err);
+
+        // Assert
+        assert.equal(err?.name, 'MongoServerError');
+        assert.strictEqual(inserted.isNew, false);
+        assert.deepStrictEqual(savedNames, ['inserted']);
+      });
+
       it('applies `$where` to a document with no changes', async function() {
         // Arrange
         const { Account } = createTestContext();

@@ -238,9 +238,9 @@ Apply this model's virtuals to a given POJO. Virtuals execute with the POJO as t
 - `[options]` \<object\> options passed to the underlying `bulkWrite()`
 - `[options.timestamps]` \<boolean\> defaults to `null`, when set to false, mongoose will not add/update timestamps to the documents.
 - `[options.session=null]` \<ClientSession\> The session associated with this bulk write. See [transactions docs](https://mongoosejs.com/docs/transactions.html).
-- `[options.w=1]` \<string|number\> The [write concern](https://www.mongodb.com/docs/manual/reference/write-concern/). See [`Query#w()`](https://mongoosejs.com/docs/api/query.md#Query.prototype.w()) for more information.
+- `[options.w]` \<string|number\> The [write concern](https://www.mongodb.com/docs/manual/reference/write-concern/). If not set, the MongoDB server's default write concern applies. See [`Query#w()`](https://mongoosejs.com/docs/api/query.md#Query.prototype.w()) for more information.
 - `[options.wtimeout=null]` \<number\> The [write concern timeout](https://www.mongodb.com/docs/manual/reference/write-concern/#wtimeout).
-- `[options.j=true]` \<boolean\> If false, disable [journal acknowledgement](https://www.mongodb.com/docs/manual/reference/write-concern/#j-option)
+- `[options.j]` \<boolean\> Set to true to request [journal acknowledgement](https://www.mongodb.com/docs/manual/reference/write-concern/#j-option). If not set, the MongoDB server's default write concern applies.
 - `[options.validateBeforeSave=true]` \<boolean\> set to `false` to skip Mongoose validation on all documents
 - `[options.middleware=true]` \<boolean|object\> set to `false` to skip all user-defined middleware
 - `[options.middleware.pre=true]` \<boolean\> set to `false` to skip only pre hooks
@@ -294,9 +294,9 @@ Note that `bulkSave()` will **not** throw an error if only some of the `save()` 
 - `[options.ordered=true]` \<boolean\> If true, execute writes in order and stop at the first error. If false, execute writes in parallel and continue until all writes have either succeeded or errored.
 - `[options.timestamps=true]` \<boolean\> If false, do not apply [timestamps](https://mongoosejs.com/docs/guide.html#timestamps) to any operations. Can be overridden at the operation-level.
 - `[options.session=null]` \<ClientSession\> The session associated with this bulk write. See [transactions docs](https://mongoosejs.com/docs/transactions.html).
-- `[options.w=1]` \<string|number\> The [write concern](https://www.mongodb.com/docs/manual/reference/write-concern/). See [`Query#w()`](https://mongoosejs.com/docs/api/query.md#Query.prototype.w()) for more information.
+- `[options.w]` \<string|number\> The [write concern](https://www.mongodb.com/docs/manual/reference/write-concern/). If not set, the MongoDB server's default write concern applies. See [`Query#w()`](https://mongoosejs.com/docs/api/query.md#Query.prototype.w()) for more information.
 - `[options.wtimeout=null]` \<number\> The [write concern timeout](https://www.mongodb.com/docs/manual/reference/write-concern/#wtimeout).
-- `[options.j=true]` \<boolean\> If false, disable [journal acknowledgement](https://www.mongodb.com/docs/manual/reference/write-concern/#j-option)
+- `[options.j]` \<boolean\> Set to true to request [journal acknowledgement](https://www.mongodb.com/docs/manual/reference/write-concern/#j-option). If not set, the MongoDB server's default write concern applies.
 - `[options.skipValidation=false]` \<boolean\> Set to true to skip Mongoose schema validation on bulk write operations. Mongoose currently runs validation on `insertOne` and `replaceOne` operations by default.
 - `[options.bypassDocumentValidation=false]` \<boolean\> If true, disable [MongoDB server-side schema validation](https://www.mongodb.com/docs/manual/core/schema-validation/) for all writes in this bulk.
 - `[options.throwOnValidationError=false]` \<boolean\> If true and `ordered: false`, throw an error if one of the operations failed validation, but all valid operations completed successfully. Note that Mongoose will still send all valid operations to the MongoDB server.

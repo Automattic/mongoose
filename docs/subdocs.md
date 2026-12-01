@@ -74,11 +74,10 @@ the `save()` middleware for all its subdocuments, and the same for `validate()`
 middleware.
 
 ```javascript
-childSchema.pre('save', function(next) {
+childSchema.pre('save', function() {
   if ('invalid' == this.name) {
-    return next(new Error('#sadpanda'));
+    throw new Error('#sadpanda');
   }
-  next();
 });
 
 const parent = new Parent({ children: [{ name: 'invalid' }] });
@@ -98,28 +97,24 @@ before `save()` is actually a piece of built-in middleware.
 // Below code will print out 1-4 in order
 const childSchema = new mongoose.Schema({ name: 'string' });
 
-childSchema.pre('validate', function(next) {
+childSchema.pre('validate', function() {
   console.log('2');
-  next();
 });
 
-childSchema.pre('save', function(next) {
+childSchema.pre('save', function() {
   console.log('3');
-  next();
 });
 
 const parentSchema = new mongoose.Schema({
   child: childSchema
 });
 
-parentSchema.pre('validate', function(next) {
+parentSchema.pre('validate', function() {
   console.log('1');
-  next();
 });
 
-parentSchema.pre('save', function(next) {
+parentSchema.pre('save', function() {
   console.log('4');
-  next();
 });
 ```
 

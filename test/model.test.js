@@ -6810,6 +6810,10 @@ describe('Model', function() {
     assert.ok(res instanceof Dog);
     assert.strictEqual(res.breed, 'Chorkie');
 
+    await Animal.create({ name: 'Tom' });
+    await Dog.bulkWrite([{ deleteMany: { filter: {} } }]);
+    const remaining = await Animal.find().lean();
+    assert.deepStrictEqual(remaining.map(doc => doc.name), ['Tom']);
   });
 
   it('bulkWrite skips defaults based on global setDefaultsOnInsert (gh-13823)', async function() {

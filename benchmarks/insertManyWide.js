@@ -21,7 +21,7 @@ async function run() {
     const type = types[i % types.length];
     schemaDefinition['prop' + i] = i % 10 === 0 ? { type, required: true } : type;
   }
-  const WideSchema = new mongoose.Schema(schemaDefinition, { timestamps: true });
+  const WideSchema = new mongoose.Schema(schemaDefinition, { versionKey: false });
   const WideModel = mongoose.model('Wide', WideSchema, 'wides');
 
   const client = new MongoClient(uri);
@@ -65,7 +65,7 @@ async function run() {
 
   const numIterations = 100;
 
-  for (let i = 0; i < 3; ++i) {
+  for (let round = 0; round < 3; ++round) {
     const driverInsertManyStart = Date.now();
     for (let i = 0; i < numIterations; ++i) {
       await wideCollection.insertMany(createDocs(i));

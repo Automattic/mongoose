@@ -1,3 +1,7 @@
+8.24.12 / 2026-12-01
+====================
+ * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)
+
 9.13.1 / 2026-11-24
 ===================
  * fix(schema): remove alias mapping in removeVirtual() #16733 [mayur-dhavan](https://github.com/mayur-dhavan)

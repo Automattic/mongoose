@@ -249,6 +249,21 @@ describe('ValidationError', function() {
       const result = ValidatorError.prototype.formatMessage(message, props);
       assert.equal(result, 'I had eggs and bacon for breakfast');
     });
+
+    it('handles values without a callable toString (gh-16762)', function() {
+      const m = new mongoose.Mongoose();
+      const Test = m.model('Test', new m.Schema({ field: String }));
+      const value = { toString: 1 };
+
+      const doc = Test.hydrate({ field: value });
+      const err = doc.validateSync();
+
+      assert.ok(err);
+      assert.ok(err.errors.field instanceof m.Error.ValidatorError);
+      assert.ok(err.errors.field.reason instanceof m.Error.CastError);
+      assert.strictEqual(err.errors.field.value, value);
+      assert.match(err.errors.field.message, /Cast to string failed/);
+    });
   });
 
   it('JSON.stringify() with message (gh-5309) (gh-9296)', function() {

@@ -1,3 +1,7 @@
+8.24.12 / 2026-12-01
+====================
+ * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)
+
 8.24.11 / 2026-11-23
 ====================
  * fix: set dotted paths through document array elements into nested paths #16691 #16704 #16698 [hassanabrar202](https://github.com/hassanabrar202)

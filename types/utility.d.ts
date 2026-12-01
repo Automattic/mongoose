@@ -129,7 +129,7 @@ declare module 'mongoose' {
     [Key in keyof Projection]-?: IsNonDefiningProjection<Projection[Key], Key, Projection> extends true ? never : Projection[Key]
   }[keyof Projection];
 
-  export type ApplyProjection<T, Projection> = Projection extends string
+  export type ApplyProjection<T, Projection> = Projection extends string | readonly string[]
     ? T
     : Projection extends AnyObject
       ? [DefiningProjectionKeys<Projection>] extends [never]

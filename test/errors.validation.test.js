@@ -274,6 +274,12 @@ describe('ValidationError', function() {
       assert.equal(result, 'Path `name` is invalid');
       assert.equal(toStringCalls, 0);
     });
+
+    it('falls back to util.inspect() for values that cannot be converted to a string (gh-16762)', function() {
+      const result = ValidatorError.prototype.formatMessage('Value {VALUE} is invalid', { value: { toString: 1 } });
+
+      assert.equal(result, 'Value { toString: 1 } is invalid');
+    });
   });
 
   it('JSON.stringify() with message (gh-5309) (gh-9296)', function() {

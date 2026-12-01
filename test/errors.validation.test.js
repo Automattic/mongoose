@@ -264,6 +264,16 @@ describe('ValidationError', function() {
       assert.strictEqual(err.errors.field.value, value);
       assert.match(err.errors.field.message, /Cast to string failed/);
     });
+
+    it('skips stringifying properties whose placeholder is not in the message (gh-16763)', function() {
+      let toStringCalls = 0;
+      const value = { toString() { ++toStringCalls; return 'test'; } };
+
+      const result = ValidatorError.prototype.formatMessage('Path `{PATH}` is invalid', { path: 'name', value });
+
+      assert.equal(result, 'Path `name` is invalid');
+      assert.equal(toStringCalls, 0);
+    });
   });
 
   it('JSON.stringify() with message (gh-5309) (gh-9296)', function() {

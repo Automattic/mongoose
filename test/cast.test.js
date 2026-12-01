@@ -289,6 +289,19 @@ describe('cast: ', function() {
       'state.type': { $in: ['FOO'] },
       'state.fieldFoo': '44'
     });
+
+    // With several values in $in, no single discriminator schema applies
+    itemSchema.path('state').discriminator('BAR', new Schema({ fieldFoo: Number }));
+    const resMany = cast(itemSchema, {
+      'state.type': {
+        $in: ['BAR', 'FOO']
+      },
+      'state.fieldFoo': '44'
+    });
+    assert.deepStrictEqual(resMany, {
+      'state.type': { $in: ['BAR', 'FOO'] },
+      'state.fieldFoo': '44'
+    });
   });
 
   it('treats unknown operators as passthrough (gh-15170)', function() {

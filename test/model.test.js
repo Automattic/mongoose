@@ -1673,7 +1673,7 @@ describe('Model', function() {
     const t = await Temp.create({ nested: { nums: [1, 2, 3, 4, 5] } });
     t.nested.nums.pull(1);
     t.nested.nums.pull(2);
-    assert.equal(t.$__.activePaths.paths['nested.nums'], 'modify');
+    assert.ok(t.$__.activePaths.isInState('modify', 'nested.nums'));
   });
 
 
@@ -1689,7 +1689,7 @@ describe('Model', function() {
     const t = await Temp.create({ nested: { nums: [1, 2, 3, 4, 5] } });
     t.nested.nums.pull(1);
     t.nested.nums.pull(2);
-    assert.equal(t.$__.activePaths.paths['nested.nums'], 'modify');
+    assert.ok(t.$__.activePaths.isInState('modify', 'nested.nums'));
   });
 
   it('$pull should affect what you see in an array before a save', async function() {

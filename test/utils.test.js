@@ -16,108 +16,106 @@ const mongoose = start.mongoose;
 const Schema = mongoose.Schema;
 
 /**
- * Setup.
- */
-
-const ActiveRoster = StateMachine.ctor('require', 'init', 'modify');
-
-/**
  * Test.
  */
 
 describe('utils', function() {
-  describe('ActiveRoster', function() {
+  describe('StateMachine', function() {
     it('should detect a path as required if it has been required', function() {
-      const ar = new ActiveRoster();
-      ar.require('hello');
-      assert.equal(ar.paths.hello, 'require');
+      const sm = new StateMachine();
+      sm.require('hello');
+      assert.ok(sm.isInState('require', 'hello'));
     });
 
     it('should detect a path as inited if it has been inited', function() {
-      const ar = new ActiveRoster();
-      ar.init('hello');
-      assert.equal(ar.paths.hello, 'init');
+      const sm = new StateMachine();
+      sm.init('hello');
+      assert.ok(sm.isInState('init', 'hello'));
     });
 
     it('should detect a path as modified', function() {
-      const ar = new ActiveRoster();
-      ar.modify('hello');
-      assert.equal(ar.paths.hello, 'modify');
+      const sm = new StateMachine();
+      sm.modify('hello');
+      assert.ok(sm.isInState('modify', 'hello'));
+      assert.ok(!sm.isInState('init', 'hello'));
     });
 
     it('should remove a path from an old state upon a state change', function() {
-      const ar = new ActiveRoster();
-      ar.init('hello');
-      ar.modify('hello');
-      assert.ok(!ar.states.init.hasOwnProperty('hello'));
-      assert.ok(ar.states.modify.hasOwnProperty('hello'));
+      const sm = new StateMachine();
+      sm.init('hello');
+      sm.modify('hello');
+      assert.ok(!sm.states.init.hasOwnProperty('hello'));
+      assert.ok(sm.states.modify.hasOwnProperty('hello'));
+
+      sm.default('hello');
+      assert.deepStrictEqual(Object.keys(sm.getStatePaths('modify')), []);
+      assert.deepStrictEqual(Object.keys(sm.getStatePaths('default')), ['hello']);
     });
 
-    it('forEach should be able to iterate through the paths belonging to one state', function() {
-      const ar = new ActiveRoster();
-      ar.init('hello');
-      ar.init('goodbye');
-      ar.modify('world');
-      ar.require('foo');
-      ar.forEach('init', function(path) {
-        assert.ok(~['hello', 'goodbye'].indexOf(path));
-      });
+    it('does not treat Object.prototype properties as paths', function() {
+      const sm = new StateMachine();
+      sm.init('hello');
+      assert.ok(!sm.isInState('init', 'constructor'));
+      assert.ok(!sm.isInState('modify', 'toString'));
     });
 
-    it('forEach should be able to iterate through the paths in the union of two or more states', function() {
-      const ar = new ActiveRoster();
-      ar.init('hello');
-      ar.init('goodbye');
-      ar.modify('world');
-      ar.require('foo');
-      ar.forEach('modify', 'require', function(path) {
-        assert.ok(~['world', 'foo'].indexOf(path));
-      });
+    it('should be able to detect if at least one path exists in a state', function() {
+      const sm = new StateMachine();
+      sm.init('hello');
+      sm.modify('world');
+      assert.ok(sm.some('init'));
+      assert.ok(sm.some('modify'));
+      assert.ok(!sm.some('require'));
+
+      sm.init('world');
+      assert.ok(!sm.some('modify'));
     });
 
-    it('forEach should iterate through all paths that have any state if given no state arguments', function() {
-      const ar = new ActiveRoster();
-      ar.init('hello');
-      ar.init('goodbye');
-      ar.modify('world');
-      ar.require('foo');
-      ar.forEach(function(path) {
-        assert.ok(~['hello', 'goodbye', 'world', 'foo'].indexOf(path));
-      });
+    it('clear() removes all paths in one state', function() {
+      const sm = new StateMachine();
+      sm.init('hello');
+      sm.modify('world');
+      sm.clear('modify');
+      assert.ok(!sm.some('modify'));
+      assert.ok(sm.isInState('init', 'hello'));
+
+      sm.modify('world');
+      assert.ok(sm.isInState('modify', 'world'));
     });
 
-    it('should be able to detect if at least one path exists in a set of states', function() {
-      const ar = new ActiveRoster();
-      ar.init('hello');
-      ar.modify('world');
-      assert.ok(ar.some('init'));
-      assert.ok(ar.some('modify'));
-      assert.ok(!ar.some('require'));
-      assert.ok(ar.some('init', 'modify'));
-      assert.ok(ar.some('init', 'require'));
-      assert.ok(ar.some('modify', 'require'));
+    it('clearAllExcept() removes all paths not in the given state without mutating existing buckets', function() {
+      const sm = new StateMachine();
+      sm.init('hello');
+      sm.modify('world');
+      sm.default('_id');
+      const modifyPaths = sm.getStatePaths('modify');
+      sm.clearAllExcept('init');
+      assert.deepStrictEqual(Object.keys(sm.getStatePaths('init')), ['hello']);
+      assert.ok(!sm.some('modify'));
+      assert.ok(!sm.some('default'));
+      assert.deepStrictEqual(Object.keys(modifyPaths), ['world']);
     });
 
-    it('should be able to `map` over the set of paths in a given state', function() {
-      const ar = new ActiveRoster();
-      ar.init('hello');
-      ar.modify('world');
-      ar.require('iAmTheWalrus');
-      const suffixedPaths = ar.map('init', 'modify', function(path) {
-        return path + '-suffix';
-      });
-      assert.deepEqual(suffixedPaths, ['hello-suffix', 'world-suffix']);
+    it('clearPath() removes a path from its state', function() {
+      const sm = new StateMachine();
+      sm.init('hello');
+      sm.modify('world');
+      sm.clearPath('world');
+      sm.clearPath('notapath');
+      assert.ok(!sm.isInState('modify', 'world'));
+      assert.ok(sm.isInState('init', 'hello'));
     });
 
-    it('should `map` over all states\' paths if no states are specified in a `map` invocation', function() {
-      const ar = new ActiveRoster();
-      ar.init('hello');
-      ar.modify('world');
-      ar.require('iAmTheWalrus');
-      const suffixedPaths = ar.map(function(path) {
-        return path + '-suffix';
-      });
-      assert.deepEqual(suffixedPaths, ['iAmTheWalrus-suffix', 'hello-suffix', 'world-suffix']);
+    it('clone() copies every state', function() {
+      const sm = new StateMachine();
+      sm.init('hello');
+      sm.modify('world');
+      const copy = sm.clone();
+      copy.init('world');
+      assert.ok(sm.isInState('modify', 'world'));
+      assert.ok(copy.isInState('init', 'world'));
+      assert.ok(!copy.isInState('modify', 'world'));
+      assert.ok(copy.isInState('init', 'hello'));
     });
   });
 

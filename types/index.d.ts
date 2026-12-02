@@ -43,8 +43,6 @@ declare module 'mongoose' {
    */
   export const Mongoose: new (options?: MongooseOptions | null) => Mongoose;
 
-  export let Promise: any;
-
   /**
    * Can be extended to explicitly type specific models.
    */
@@ -165,7 +163,7 @@ declare module 'mongoose' {
             ]: number
           }
         )
-      : T extends { __v?: infer U }
+      : T extends { __v?: any }
         ? T
         : T & { __v: number };
 
@@ -194,14 +192,7 @@ declare module 'mongoose' {
         Document<unknown, TQueryHelpers, RawDocType, TVirtuals, TSchemaOptions> & Default__v<Require_id<HydratedDocPathsType>, TSchemaOptions>,
         Document<unknown, TQueryHelpers, RawDocType, TVirtuals, TSchemaOptions> & MergeType<
           Default__v<Require_id<HydratedDocPathsType>, TSchemaOptions>,
-          HydratedDocumentOverrides<
-            IfEquals<
-              TOverrides,
-              {},
-              TOverrides,
-              TOverrides & AddDefaultId<HydratedDocPathsType, TVirtuals, TSchemaOptions>
-            >
-          >
+          HydratedDocumentOverrides<TOverrides & AddDefaultId<HydratedDocPathsType, TVirtuals, TSchemaOptions>>
         >
       >
   >;
@@ -272,7 +263,7 @@ declare module 'mongoose' {
     transform?: boolean | ((
       doc: THydratedDocumentType,
       ret: Default__v<Require_id<RawDocType>>,
-      options: ToObjectOptions<THydratedDocumentType>
+      options: ToObjectOptions<RawDocType, THydratedDocumentType>
     ) => any);
     /** If true, omits fields that are excluded in this document's projection. Unless you specified a projection, this will omit any field that has `select: false` in the schema. */
     useProjection?: boolean;
@@ -303,6 +294,139 @@ declare module 'mongoose' {
     TQueryHelpers,
     TVirtuals,
     TStaticMethods> = (schema: Schema<DocType, M, TInstanceMethods, TQueryHelpers, TVirtuals, TStaticMethods>, opts?: any) => void;
+
+  /**
+   * Overloads for `Schema#post()` and `Schema#pre()`, declared as generic interfaces rather
+   * than as methods on `Schema` for performance: TypeScript compares two references to the same
+   * generic interface using that interface's (cached) variance, whereas methods on `Schema` get
+   * structurally re-compared every time TypeScript checks two `Schema` instantiations.
+   */
+  interface SchemaPostMethod<TSelf, TModelType, THydratedDocumentType> {
+    // PostMiddlewareFunction
+    // with errorHandler set to true
+    <T = Query<any, any>>(method: MongooseQueryMiddleware | MongooseQueryMiddleware[] | RegExp, options: SchemaPostOptions & { errorHandler: true }, fn: ErrorHandlingMiddlewareWithOption<T>): TSelf;
+    <T = THydratedDocumentType>(method: MongooseDocumentMiddleware | MongooseDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { errorHandler: true }, fn: ErrorHandlingMiddlewareWithOption<T>): TSelf;
+    <T extends Aggregate<any>>(method: 'aggregate' | RegExp, options: SchemaPostOptions & { errorHandler: true }, fn: ErrorHandlingMiddlewareWithOption<T, Array<any>>): TSelf;
+    (method: 'insertMany' | RegExp, options: SchemaPostOptions & { errorHandler: true }, fn: ErrorHandlingMiddlewareWithOption<TModelType>): TSelf;
+
+    // this = never since it never happens
+    (method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: false }, fn: PostMiddlewareFunction<never, never>): TSelf;
+    <T = never>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPostOptions & { document: boolean, query: false }, fn: PostMiddlewareFunction<T, QueryResultType<T>>): TSelf;
+    <T = never>(method: MongooseDistinctDocumentMiddleware | MongooseDistinctDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: true }, fn: PostMiddlewareFunction<T, T>): TSelf;
+    // this = Document
+    <T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], fn: PostMiddlewareFunction<T, T>): TSelf;
+    <T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], options: SchemaPostOptions, fn: PostMiddlewareFunction<T, T>): TSelf;
+    <T = THydratedDocumentType>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: true, query: false }, fn: PostMiddlewareFunction<T, T>): TSelf;
+    <T = THydratedDocumentType>(method: 'init', fn: PostMiddlewareFunction<T, T>): TSelf;
+
+    // this = Query
+    <T = Query<any, any>>(method: MongooseRawResultQueryMiddleware|MongooseRawResultQueryMiddleware[], fn: PostMiddlewareFunction<T, null | QueryResultType<T> | ModifyResult<QueryResultType<T>>>): TSelf;
+    <T = Query<any, any>>(method: MongooseDefaultQueryMiddleware|MongooseDefaultQueryMiddleware[], fn: PostMiddlewareFunction<T, QueryResultType<T>>): TSelf;
+    <T = Query<any, any>>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPostOptions, fn: PostMiddlewareFunction<T, QueryResultType<T>>): TSelf;
+    <T = Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: true }, fn: PostMiddlewareFunction<T, QueryResultType<T>>): TSelf;
+    // this = Union of Document and Query, could be called with any of them
+    <T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: true, query: true }, fn: PostMiddlewareFunction<T, T|QueryResultType<T>>): TSelf;
+    <T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, fn: PostMiddlewareFunction<T, T|QueryResultType<T>>): TSelf;
+
+    // ErrorHandlingMiddlewareFunction
+    // this = never since it never happens
+    <T = never>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPostOptions & { document: boolean, query: false }, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    <T = never>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], options: SchemaPostOptions & { document: false, query: boolean }, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    <T = never>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: false }, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    // this = Document
+    <T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    <T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], options: SchemaPostOptions, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    <T = THydratedDocumentType>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: true, query: false }, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    // this = Query
+    <T = Query<any, any>>(method: MongooseDefaultQueryMiddleware|MongooseDefaultQueryMiddleware[], fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    <T = Query<any, any>>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPostOptions, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    <T = Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: true }, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    // this = Union of Document and Query, could be called with any of them
+    <T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: true, query: true }, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+    <T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, fn: ErrorHandlingMiddlewareFunction<T>): TSelf;
+
+    // method aggregate and insertMany with PostMiddlewareFunction
+    <T extends Aggregate<any>>(method: 'aggregate' | RegExp, fn: PostMiddlewareFunction<T, Array<AggregateExtract<T>>>): TSelf;
+    <T extends Aggregate<any>>(method: 'aggregate' | RegExp, options: SchemaPostOptions, fn: PostMiddlewareFunction<T, Array<AggregateExtract<T>>>): TSelf;
+    (method: 'insertMany' | RegExp, fn: PostMiddlewareFunction<TModelType, TModelType>): TSelf;
+    (method: 'insertMany' | RegExp, options: SchemaPostOptions, fn: PostMiddlewareFunction<TModelType, TModelType>): TSelf;
+
+    // method aggregate and insertMany with ErrorHandlingMiddlewareFunction
+    <T extends Aggregate<any>>(method: 'aggregate' | RegExp, fn: ErrorHandlingMiddlewareFunction<T, Array<any>>): TSelf;
+    <T extends Aggregate<any>>(method: 'aggregate' | RegExp, options: SchemaPostOptions, fn: ErrorHandlingMiddlewareFunction<T, Array<any>>): TSelf;
+    (method: 'bulkWrite' | 'createCollection' | 'insertMany' | RegExp, fn: ErrorHandlingMiddlewareFunction<TModelType>): TSelf;
+    (method: 'bulkWrite' | 'createCollection' | 'insertMany' | RegExp, options: SchemaPostOptions, fn: ErrorHandlingMiddlewareFunction<TModelType>): TSelf;
+  }
+
+  interface SchemaPreMethod<TSelf, RawDocType, TModelType, THydratedDocumentType> {
+    // this = never since it never happens
+    <T = never>(method: 'save', options: SchemaPreOptions & { document: false, query: boolean }, fn: PreSaveMiddlewareFunction<T>): TSelf;
+    <T = never>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: false, query: false }, fn: PreMiddlewareFunction<T>): TSelf;
+    <T = never>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPreOptions & { document: boolean, query: false }, fn: PreMiddlewareFunction<T>): TSelf;
+    <T = never>(method: MongooseDistinctDocumentMiddleware | MongooseDistinctDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: false, query: boolean }, fn: PreMiddlewareFunction<T>): TSelf;
+    // this = Union of Document and Query, could be called with any of them
+    <T = THydratedDocumentType | Query<any, any>>(
+      method: 'updateOne' | RegExp,
+      options: SchemaPreOptions & { document: true, query: true },
+      fn: PreUpdateOneMiddlewareFunction<T>
+    ): TSelf;
+    <T = THydratedDocumentType | Query<any, any>>(
+      method: 'deleteOne' | RegExp,
+      options: SchemaPreOptions & { document: true, query: true },
+      fn: PreDeleteOneMiddlewareFunction<T>
+    ): TSelf;
+    // this = Document
+    <T = THydratedDocumentType>(method: 'save', fn: PreSaveMiddlewareFunction<T>): TSelf;
+    <T = THydratedDocumentType, U = RawDocType>(method: 'init', fn: (this: T, doc: U) => void): TSelf;
+    <T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], fn: PreMiddlewareFunction<T>): TSelf;
+    <T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], options: SchemaPreOptions, fn: PreMiddlewareFunction<T>): TSelf;
+    <T = THydratedDocumentType>(
+      method: 'updateOne' | RegExp,
+      options: SchemaPreOptions & { document: true },
+      fn: PreUpdateOneMiddlewareFunction<T>
+    ): TSelf;
+    <T = THydratedDocumentType>(
+      method: 'deleteOne' | RegExp,
+      options: SchemaPreOptions & { document: true },
+      fn: PreDeleteOneMiddlewareFunction<T>
+    ): TSelf;
+    <T = THydratedDocumentType>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: true, query: false }, fn: PreMiddlewareFunction<T>): TSelf;
+    // this = Query
+    <T = Query<any, any>>(method: MongooseDefaultQueryMiddleware|MongooseDefaultQueryMiddleware[], fn: PreMiddlewareFunction<T>): TSelf;
+    <T = Query<any, any>>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPreOptions, fn: PreMiddlewareFunction<T>): TSelf;
+    <T = Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: false, query: true }, fn: PreMiddlewareFunction<T>): TSelf;
+    // this = Union of Document and Query, could be called with any of them
+    <T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: true, query: true }, fn: PreMiddlewareFunction<T>): TSelf;
+    <T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, fn: PreMiddlewareFunction<T>): TSelf;
+    // method aggregate
+    <T extends Aggregate<any>>(method: 'aggregate' | RegExp, fn: PreMiddlewareFunction<T>): TSelf;
+    /* method insertMany */
+    (
+      method: 'insertMany' | RegExp,
+      fn: (
+        this: TModelType,
+        docs: any | Array<any>,
+        options?: InsertManyOptions & { lean?: boolean }
+      ) => void | Promise<void>
+    ): TSelf;
+    /* method bulkWrite */
+    (
+      method: 'bulkWrite' | RegExp,
+      fn: (
+        this: TModelType,
+        ops: Array<AnyBulkWriteOperation<any>>,
+        options?: mongodb.BulkWriteOptions & MongooseBulkWriteOptions
+      ) => void | Promise<void>
+    ): TSelf;
+    /* method createCollection */
+    (
+      method: 'createCollection' | RegExp,
+      fn: (
+        this: TModelType,
+        options?: mongodb.CreateCollectionOptions & Pick<SchemaOptions, 'expires'>
+      ) => void | Promise<void>
+    ): TSelf;
+  }
 
   export class Schema<
     RawDocType = any,
@@ -354,42 +478,32 @@ declare module 'mongoose' {
 
     /* Creates a new schema with the given definition and options. Equivalent to `new Schema(definition, options)`, but with better automatic type inference. */
     static create<
-      TSchemaDefinition extends SchemaDefinition<undefined, RawDocType, THydratedDocumentType>,
-      TSchemaOptions extends DefaultSchemaOptions,
-      RawDocType extends ApplySchemaOptions<
-        InferRawDocType<TSchemaDefinition, ResolveSchemaOptions<TSchemaOptions>>,
-        ResolveSchemaOptions<TSchemaOptions>
-      >,
+      TSchemaDefinition extends SchemaDefinition,
+      RawDocType extends ApplySchemaOptions<InferRawDocType<TSchemaDefinition, DefaultSchemaOptions>, DefaultSchemaOptions>,
       THydratedDocumentType extends AnyObject = HydratedDocument<
-        InferHydratedDocType<TSchemaDefinition, ResolveSchemaOptions<TSchemaOptions>>,
-        TSchemaOptions extends { methods: infer M } ? M : {},
-        TSchemaOptions extends { query: any } ? TSchemaOptions['query'] : {},
-        ResolveVirtuals<TSchemaOptions, RawDocType>,
+        InferHydratedDocType<TSchemaDefinition, DefaultSchemaOptions>,
+        {},
+        {},
+        {},
         RawDocType,
-        ResolveSchemaOptions<TSchemaOptions>
+        DefaultSchemaOptions
       >
     >(def: TSchemaDefinition): Schema<
       RawDocType,
       Model<RawDocType, any, any, any>,
-      TSchemaOptions extends { methods: infer M } ? M : {},
-      TSchemaOptions extends { query: any } ? TSchemaOptions['query'] : {},
-      ResolveVirtuals<TSchemaOptions, RawDocType>,
-      TSchemaOptions extends { statics: any } ? TSchemaOptions['statics'] : {},
-      TSchemaOptions,
-      ApplySchemaOptions<
-        ObtainDocumentType<any, RawDocType, ResolveSchemaOptions<TSchemaOptions>>,
-        ResolveSchemaOptions<TSchemaOptions>
-      >,
+      {},
+      {},
+      {},
+      {},
+      DefaultSchemaOptions,
+      ApplySchemaOptions<ObtainDocumentType<any, RawDocType, DefaultSchemaOptions>, DefaultSchemaOptions>,
       THydratedDocumentType,
       TSchemaDefinition,
-      ApplySchemaOptions<
-        InferRawDocType<TSchemaDefinition, ResolveSchemaOptions<TSchemaOptions>, { bufferToBinary: true }>,
-        ResolveSchemaOptions<TSchemaOptions>
-      >
+      ApplySchemaOptions<InferRawDocType<TSchemaDefinition, DefaultSchemaOptions, { bufferToBinary: true }>, DefaultSchemaOptions>
     >;
 
     static create<
-      TSchemaDefinition extends SchemaDefinition<undefined, RawDocType, any>,
+      TSchemaDefinition extends SchemaDefinition,
       TSchemaOptions extends SchemaOptions<InferRawDocType<TSchemaDefinition>>,
       RawDocType extends ApplySchemaOptions<
         InferRawDocType<TSchemaDefinition, ResolveSchemaOptions<TSchemaOptions>>,
@@ -541,130 +655,10 @@ declare module 'mongoose' {
     plugin<PFunc extends PluginFunction<DocType, Model<DocType, any, any, any, any, any>, any, any, any, any>, POptions extends Parameters<PFunc>[1] = Parameters<PFunc>[1]>(fn: PFunc, opts?: POptions): this;
 
     /** Defines a post hook for the model. */
-
-    // PostMiddlewareFunction
-    // with errorHandler set to true
-    post<T = Query<any, any>>(method: MongooseQueryMiddleware | MongooseQueryMiddleware[] | RegExp, options: SchemaPostOptions & { errorHandler: true }, fn: ErrorHandlingMiddlewareWithOption<T>): this;
-    post<T = THydratedDocumentType>(method: MongooseDocumentMiddleware | MongooseDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { errorHandler: true }, fn: ErrorHandlingMiddlewareWithOption<T>): this;
-    post<T extends Aggregate<any>>(method: 'aggregate' | RegExp, options: SchemaPostOptions & { errorHandler: true }, fn: ErrorHandlingMiddlewareWithOption<T, Array<any>>): this;
-    post(method: 'insertMany' | RegExp, options: SchemaPostOptions & { errorHandler: true }, fn: ErrorHandlingMiddlewareWithOption<TModelType>): this;
-
-    // this = never since it never happens
-    post<T = never>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: false }, fn: PostMiddlewareFunction<never, never>): this;
-    post<T = never>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPostOptions & { document: boolean, query: false }, fn: PostMiddlewareFunction<T, QueryResultType<T>>): this;
-    post<T = never>(method: MongooseDistinctDocumentMiddleware | MongooseDistinctDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: true }, fn: PostMiddlewareFunction<T, T>): this;
-    // this = Document
-    post<T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], fn: PostMiddlewareFunction<T, T>): this;
-    post<T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], options: SchemaPostOptions & SchemaPostOptions, fn: PostMiddlewareFunction<T, T>): this;
-    post<T = THydratedDocumentType>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: true, query: false }, fn: PostMiddlewareFunction<T, T>): this;
-    post<T = THydratedDocumentType>(method: 'init', fn: PostMiddlewareFunction<T, T>): this;
-
-    // this = Query
-    post<T = Query<any, any>>(method: MongooseRawResultQueryMiddleware|MongooseRawResultQueryMiddleware[], fn: PostMiddlewareFunction<T, null | QueryResultType<T> | ModifyResult<QueryResultType<T>>>): this;
-    post<T = Query<any, any>>(method: MongooseDefaultQueryMiddleware|MongooseDefaultQueryMiddleware[], fn: PostMiddlewareFunction<T, QueryResultType<T>>): this;
-    post<T = Query<any, any>>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPostOptions, fn: PostMiddlewareFunction<T, QueryResultType<T>>): this;
-    post<T = Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: true }, fn: PostMiddlewareFunction<T, QueryResultType<T>>): this;
-    // this = Union of Document and Query, could be called with any of them
-    post<T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: true, query: true }, fn: PostMiddlewareFunction<T, T|QueryResultType<T>>): this;
-    post<T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, fn: PostMiddlewareFunction<T, T|QueryResultType<T>>): this;
-
-    // ErrorHandlingMiddlewareFunction
-    // this = never since it never happens
-    post<T = never>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPostOptions & { document: boolean, query: false }, fn: ErrorHandlingMiddlewareFunction<T>): this;
-    post<T = never>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], options: SchemaPostOptions & { document: false, query: boolean }, fn: ErrorHandlingMiddlewareFunction<T>): this;
-    post<T = never>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: false }, fn: ErrorHandlingMiddlewareFunction<T>): this;
-    // this = Document
-    post<T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], fn: ErrorHandlingMiddlewareFunction<T>): this;
-    post<T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], options: SchemaPostOptions, fn: ErrorHandlingMiddlewareFunction<T>): this;
-    post<T = THydratedDocumentType>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: true, query: false }, fn: ErrorHandlingMiddlewareFunction<T>): this;
-    // this = Query
-    post<T = Query<any, any>>(method: MongooseDefaultQueryMiddleware|MongooseDefaultQueryMiddleware[], fn: ErrorHandlingMiddlewareFunction<T>): this;
-    post<T = Query<any, any>>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPostOptions, fn: ErrorHandlingMiddlewareFunction<T>): this;
-    post<T = Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: false, query: true }, fn: ErrorHandlingMiddlewareFunction<T>): this;
-    // this = Union of Document and Query, could be called with any of them
-    post<T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPostOptions & { document: true, query: true }, fn: ErrorHandlingMiddlewareFunction<T>): this;
-    post<T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, fn: ErrorHandlingMiddlewareFunction<T>): this;
-
-    // method aggregate and insertMany with PostMiddlewareFunction
-    post<T extends Aggregate<any>>(method: 'aggregate' | RegExp, fn: PostMiddlewareFunction<T, Array<AggregateExtract<T>>>): this;
-    post<T extends Aggregate<any>>(method: 'aggregate' | RegExp, options: SchemaPostOptions, fn: PostMiddlewareFunction<T, Array<AggregateExtract<T>>>): this;
-    post(method: 'insertMany' | RegExp, fn: PostMiddlewareFunction<TModelType, TModelType>): this;
-    post(method: 'insertMany' | RegExp, options: SchemaPostOptions, fn: PostMiddlewareFunction<TModelType, TModelType>): this;
-
-    // method aggregate and insertMany with ErrorHandlingMiddlewareFunction
-    post<T extends Aggregate<any>>(method: 'aggregate' | RegExp, fn: ErrorHandlingMiddlewareFunction<T, Array<any>>): this;
-    post<T extends Aggregate<any>>(method: 'aggregate' | RegExp, options: SchemaPostOptions, fn: ErrorHandlingMiddlewareFunction<T, Array<any>>): this;
-    post(method: 'bulkWrite' | 'createCollection' | 'insertMany' | RegExp, fn: ErrorHandlingMiddlewareFunction<TModelType>): this;
-    post(method: 'bulkWrite' | 'createCollection' | 'insertMany' | RegExp, options: SchemaPostOptions, fn: ErrorHandlingMiddlewareFunction<TModelType>): this;
+    post: SchemaPostMethod<this, TModelType, THydratedDocumentType>;
 
     /** Defines a pre hook for the model. */
-    // this = never since it never happens
-    pre<T = never>(method: 'save', options: SchemaPreOptions & { document: false, query: boolean }, fn: PreSaveMiddlewareFunction<T>): this;
-    pre<T = never>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: false, query: false }, fn: PreMiddlewareFunction<T>): this;
-    pre<T = never>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPreOptions & { document: boolean, query: false }, fn: PreMiddlewareFunction<T>): this;
-    pre<T = never>(method: MongooseDistinctDocumentMiddleware | MongooseDistinctDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: false, query: boolean }, fn: PreMiddlewareFunction<T>): this;
-    // this = Union of Document and Query, could be called with any of them
-    pre<T = THydratedDocumentType | Query<any, any>>(
-      method: 'updateOne' | RegExp,
-      options: SchemaPreOptions & { document: true, query: true },
-      fn: PreUpdateOneMiddlewareFunction<T>
-    ): this;
-    pre<T = THydratedDocumentType | Query<any, any>>(
-      method: 'deleteOne' | RegExp,
-      options: SchemaPreOptions & { document: true, query: true },
-      fn: PreDeleteOneMiddlewareFunction<T>
-    ): this;
-    // this = Document
-    pre<T = THydratedDocumentType>(method: 'save', fn: PreSaveMiddlewareFunction<T>): this;
-    pre<T = THydratedDocumentType, U = RawDocType>(method: 'init', fn: (this: T, doc: U) => void): this;
-    pre<T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], fn: PreMiddlewareFunction<T>): this;
-    pre<T = THydratedDocumentType>(method: MongooseDistinctDocumentMiddleware|MongooseDistinctDocumentMiddleware[], options: SchemaPreOptions, fn: PreMiddlewareFunction<T>): this;
-    pre<T = THydratedDocumentType>(
-      method: 'updateOne' | RegExp,
-      options: SchemaPreOptions & { document: true },
-      fn: PreUpdateOneMiddlewareFunction<T>
-    ): this;
-    pre<T = THydratedDocumentType>(
-      method: 'deleteOne' | RegExp,
-      options: SchemaPreOptions & { document: true },
-      fn: PreDeleteOneMiddlewareFunction<T>
-    ): this;
-    pre<T = THydratedDocumentType>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: true, query: false }, fn: PreMiddlewareFunction<T>): this;
-    // this = Query
-    pre<T = Query<any, any>>(method: MongooseDefaultQueryMiddleware|MongooseDefaultQueryMiddleware[], fn: PreMiddlewareFunction<T>): this;
-    pre<T = Query<any, any>>(method: MongooseDistinctQueryMiddleware|MongooseDistinctQueryMiddleware[], options: SchemaPreOptions, fn: PreMiddlewareFunction<T>): this;
-    pre<T = Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: false, query: true }, fn: PreMiddlewareFunction<T>): this;
-    // this = Union of Document and Query, could be called with any of them
-    pre<T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, options: SchemaPreOptions & { document: true, query: true }, fn: PreMiddlewareFunction<T>): this;
-    pre<T = THydratedDocumentType|Query<any, any>>(method: MongooseQueryOrDocumentMiddleware | MongooseQueryOrDocumentMiddleware[] | RegExp, fn: PreMiddlewareFunction<T>): this;
-    // method aggregate
-    pre<T extends Aggregate<any>>(method: 'aggregate' | RegExp, fn: PreMiddlewareFunction<T>): this;
-    /* method insertMany */
-    pre(
-      method: 'insertMany' | RegExp,
-      fn: (
-        this: TModelType,
-        docs: any | Array<any>,
-        options?: InsertManyOptions & { lean?: boolean }
-      ) => void | Promise<void>
-    ): this;
-    /* method bulkWrite */
-    pre(
-      method: 'bulkWrite' | RegExp,
-      fn: (
-        this: TModelType,
-        ops: Array<AnyBulkWriteOperation<any>>,
-        options?: mongodb.BulkWriteOptions & MongooseBulkWriteOptions
-      ) => void | Promise<void>
-    ): this;
-    /* method createCollection */
-    pre(
-      method: 'createCollection' | RegExp,
-      fn: (
-        this: TModelType,
-        options?: mongodb.CreateCollectionOptions & Pick<SchemaOptions, 'expires'>
-      ) => void | Promise<void>
-    ): this;
+    pre: SchemaPreMethod<this, RawDocType, TModelType, THydratedDocumentType>;
 
     /** Object of currently defined query helpers on this schema. */
     query: TQueryHelpers;
@@ -776,7 +770,6 @@ declare module 'mongoose' {
     | Function[]
     | SchemaDefinition<T, EnforcedDocType, THydratedDocumentType>
     | SchemaDefinition<Unpacked<T>, EnforcedDocType, THydratedDocumentType>[]
-    | typeof Schema.Types.Mixed
     | MixedSchemaTypeOptions<EnforcedDocType, THydratedDocumentType>;
 
   export type SchemaDefinition<T = undefined, EnforcedDocType = any, THydratedDocumentType = HydratedDocument<EnforcedDocType>> = T extends undefined
@@ -850,7 +843,7 @@ declare module 'mongoose' {
     perDocumentLimit?: number;
 
     /** Additional options like `limit` and `lean`. */
-    options?: QueryOptions<DocType> & { match?: AnyObject };
+    options?: QueryOptions & { match?: AnyObject };
 
     /** If true and the given `name` is a direct child of an array, apply the virtual to the array rather than the elements. */
     applyToArray?: boolean;
@@ -911,7 +904,6 @@ declare module 'mongoose' {
     : AnyObject;
 
   export type ProjectionType<T> = (InclusionProjection<T> & AnyObject)
-    | (ExclusionProjection<T> & AnyObject)
     | string
     | readonly string[];
   export type SortValues = SortOrder;
@@ -1227,7 +1219,7 @@ declare module 'mongoose' {
         ? Types.DocumentArray<FlattenMaps<ItemType>> : FlattenMaps<T>;
 
   export type actualPrimitives = string | boolean | number | bigint | symbol | null | undefined;
-  export type TreatAsPrimitives = actualPrimitives | NativeDate | RegExp | symbol | Error | BigInt | Types.ObjectId | Buffer | Function | mongodb.Binary | mongodb.ClientSession;
+  export type TreatAsPrimitives = actualPrimitives | NativeDate | RegExp | Error | BigInt | Types.ObjectId | Buffer | Function | mongodb.Binary | mongodb.ClientSession;
 
   export type SchemaDefinitionType<T> = T extends Document ? Omit<T, Exclude<keyof Document, '_id' | 'id' | '__v'>> : T;
 

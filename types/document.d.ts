@@ -94,9 +94,9 @@ declare module 'mongoose' {
 
     /**
      * A string containing the current operation that Mongoose is executing
-     * on this document. Can be `null`, `'save'`, `'validate'`, or `'remove'`.
+     * on this document. Can be `null`, `'save'`, or `'validate'`.
      */
-    $op: 'save' | 'validate' | 'remove' | null;
+    $op: 'save' | 'validate' | null;
 
     /**
      * Restore this document's change tracking state to the given snapshot.

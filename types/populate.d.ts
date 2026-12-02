@@ -37,16 +37,6 @@ declare module 'mongoose' {
     }
   };
 
-  type ResolvePopulatedRawDocType<
-    ThisType,
-    FallbackRawDocType,
-    O = never
-  > = ThisType extends PopulatedDocumentMarker<infer PopulatedRawDocType, infer DepopulatedRawDocType>
-    ? O extends { depopulate: true }
-      ? DepopulatedRawDocType
-      : PopulatedRawDocType
-    : FallbackRawDocType;
-
   type PopulateDocumentResult<
     Doc,
     Paths,

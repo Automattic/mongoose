@@ -194,7 +194,7 @@ declare module 'mongoose' {
         into: string | { db: string; coll: string }
         on?: string | string[]
         let?: Record<string, Expression>
-        whenMatched?: 'replace' | 'keepExisting' | 'merge' | 'fail' | Extract<PipelineStage, PipelineStage.AddFields | PipelineStage.Set | PipelineStage.Project | PipelineStage.Unset | PipelineStage.ReplaceRoot | PipelineStage.ReplaceWith>[]
+        whenMatched?: 'replace' | 'keepExisting' | 'merge' | 'fail' | (PipelineStage.AddFields | PipelineStage.Set | PipelineStage.Project | PipelineStage.Unset | PipelineStage.ReplaceRoot | PipelineStage.ReplaceWith)[]
         whenNotMatched?: 'insert' | 'discard' | 'fail'
       }
     }

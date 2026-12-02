@@ -250,13 +250,13 @@ describe('ValidationError', function() {
       assert.equal(result, 'I had eggs and bacon for breakfast');
     });
 
-    it('handles values without a callable toString (gh-16762)', function() {
+    it('handles values without a callable toString (gh-16762)', async function() {
       const m = new mongoose.Mongoose();
       const Test = m.model('Test', new m.Schema({ field: String }));
       const value = { toString: 1 };
 
       const doc = Test.hydrate({ field: value });
-      const err = doc.validateSync();
+      const err = await doc.validate().then(() => null, err => err);
 
       assert.ok(err);
       assert.ok(err.errors.field instanceof m.Error.ValidatorError);

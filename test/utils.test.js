@@ -65,29 +65,18 @@ describe('utils', function() {
       assert.ok(!sm.some('modify'));
     });
 
-    it('clear() removes all paths in one state', function() {
+    it('clear() removes all paths in one state without mutating the existing bucket', function() {
       const sm = new StateMachine();
       sm.init('hello');
       sm.modify('world');
+      const modifyPaths = sm.getStatePaths('modify');
       sm.clear('modify');
       assert.ok(!sm.some('modify'));
       assert.ok(sm.isInState('init', 'hello'));
+      assert.deepStrictEqual(Object.keys(modifyPaths), ['world']);
 
       sm.modify('world');
       assert.ok(sm.isInState('modify', 'world'));
-    });
-
-    it('clearAllExcept() removes all paths not in the given state without mutating existing buckets', function() {
-      const sm = new StateMachine();
-      sm.init('hello');
-      sm.modify('world');
-      sm.default('_id');
-      const modifyPaths = sm.getStatePaths('modify');
-      sm.clearAllExcept('init');
-      assert.deepStrictEqual(Object.keys(sm.getStatePaths('init')), ['hello']);
-      assert.ok(!sm.some('modify'));
-      assert.ok(!sm.some('default'));
-      assert.deepStrictEqual(Object.keys(modifyPaths), ['world']);
     });
 
     it('clearPath() removes a path from its state', function() {

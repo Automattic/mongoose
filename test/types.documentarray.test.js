@@ -1612,7 +1612,8 @@ describe('types.documentarray', function() {
 
       // `bogus` is not in the schema, so casting the second element throws
       doc.items = [doc.items[0].toObject(), { name: 'fig', bogus: true }];
-      assert.ok(doc.validateSync().errors['items']);
+      const err = await doc.validate().then(() => null, err => err);
+      assert.ok(err.errors['items']);
 
       assert.ok(doc.items === items);
       assert.deepStrictEqual(doc.items.map(item => item.__index), [0, 1]);

@@ -72,12 +72,12 @@ describe('SchemaUUID', function() {
     assert.ok(errors.x.reason.message.includes('not a valid UUID string'), errors.x.reason.message);
   });
 
-  it('casts nil and max UUID strings', function() {
+  it('casts nil and max UUID strings', async function() {
     const nil = '00000000-0000-0000-0000-000000000000';
     const max = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 
     const doc = new Model({ x: nil, y: [max] });
-    assert.ifError(doc.validateSync());
+    await doc.validate();
     assert.strictEqual(doc.x.toString(), nil);
     assert.strictEqual(doc.y[0].toString(), max);
   });

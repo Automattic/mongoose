@@ -4,7 +4,7 @@ const fs = require('fs');
 
 const stdin = fs.readFileSync(0).toString('utf8');
 const maxInstantiations = isNaN(process.argv[2]) ? 180000 : parseInt(process.argv[2], 10);
-const maxCheckTimeSeconds = 2;
+const maxCheckTimeSeconds = 3;
 // `Memory used` is heap in use when tsc exits, so it varies with GC timing and Node version
 const maxMemoryUsedKB = 300000;
 

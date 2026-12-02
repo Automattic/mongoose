@@ -61,3 +61,19 @@ await queryToRun.exec();
 ```
 
 `Query.prototype.merge()` copies the query's conditions, field selection, and options to the query it is called on.
+
+## TypeScript
+
+### Removed generic parameter from `QueryOptions`
+
+In Mongoose 10, `QueryOptions` no longer accepts a generic parameter.
+In Mongoose 9, `QueryOptions` accepted a `DocType` generic, but never used it.
+`MongooseBaseQueryOptions` and `MongooseUpdateQueryOptions` likewise no longer accept a generic parameter.
+
+```ts
+// Worked in Mongoose 9, TypeScript error "Type 'QueryOptions' is not generic" in Mongoose 10
+const options: QueryOptions<User> = { lean: true };
+
+// Works in Mongoose 10
+const options: QueryOptions = { lean: true };
+```

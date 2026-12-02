@@ -68,11 +68,11 @@ declare module 'mongoose' {
     | 'translateAliases'
     | 'updatePipeline';
 
-  type MongooseBaseQueryOptions<DocType = unknown> = Pick<QueryOptions, MongooseBaseQueryOptionKeys | 'timestamps' | 'lean'> & {
+  type MongooseBaseQueryOptions = Pick<QueryOptions, MongooseBaseQueryOptionKeys | 'timestamps' | 'lean'> & {
     [other: string]: any;
   };
 
-  type MongooseUpdateQueryOptions<DocType = unknown> = Pick<QueryOptions, MongooseBaseQueryOptionKeys | 'timestamps'>;
+  type MongooseUpdateQueryOptions = Pick<QueryOptions, MongooseBaseQueryOptionKeys | 'timestamps'>;
 
   type ProjectionFields<DocType> = { [Key in keyof DocType]?: any } & Record<string, any>;
 
@@ -106,7 +106,7 @@ declare module 'mongoose' {
     [key: string]: any;
   }
 
-  interface QueryOptions<DocType = unknown> extends
+  interface QueryOptions extends
     PopulateOption,
     SessionOption {
     arrayFilters?: AnyObject[];

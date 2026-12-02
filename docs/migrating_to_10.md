@@ -66,7 +66,7 @@ await queryToRun.exec();
 
 Mongoose 10 removes `Document.prototype.$ignore()`.
 In Mongoose 9, `doc.$ignore(path)` told Mongoose not to save changes to `path` and not to validate `path` on the next `save()`.
-To get the same behavior in Mongoose 10, use `unmarkModified()` so Mongoose does not save changes to `path`, and `validateModifiedOnly` so Mongoose does not validate unmodified paths.
+To get the same behavior in Mongoose 10, use `unmarkModified()` so Mongoose does not save changes to `path`, and `validate()` with `pathsToSkip` so Mongoose does not validate `path`.
 
 ```javascript
 // Mongoose 9
@@ -77,7 +77,8 @@ await doc.save();
 // Mongoose 10
 doc.name = null;
 doc.unmarkModified('name');
-await doc.save({ validateModifiedOnly: true });
+await doc.validate({ pathsToSkip: ['name'] });
+await doc.save({ validateBeforeSave: false });
 ```
 
 If you used `$ignore()` to skip a `required` check in some cases, like skipping `password` for existing users, use a `required` function instead:

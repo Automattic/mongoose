@@ -21,12 +21,6 @@ const Schema = mongoose.Schema;
 
 describe('utils', function() {
   describe('StateMachine', function() {
-    it('should detect a path as required if it has been required', function() {
-      const sm = new StateMachine();
-      sm.require('hello');
-      assert.ok(sm.isInState('require', 'hello'));
-    });
-
     it('should detect a path as inited if it has been inited', function() {
       const sm = new StateMachine();
       sm.init('hello');
@@ -65,7 +59,7 @@ describe('utils', function() {
       sm.modify('world');
       assert.ok(sm.some('init'));
       assert.ok(sm.some('modify'));
-      assert.ok(!sm.some('require'));
+      assert.ok(!sm.some('default'));
 
       sm.init('world');
       assert.ok(!sm.some('modify'));

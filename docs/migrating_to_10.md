@@ -61,3 +61,34 @@ await queryToRun.exec();
 ```
 
 `Query.prototype.merge()` copies the query's conditions, field selection, and options to the query it is called on.
+
+## Removed `Document.prototype.$ignore()`
+
+Mongoose 10 removes `Document.prototype.$ignore()`.
+In Mongoose 9, `doc.$ignore(path)` told Mongoose not to save changes to `path` and not to validate `path` on the next `save()`.
+To get the same behavior in Mongoose 10, use `unmarkModified()` so Mongoose does not save changes to `path`, and `validateModifiedOnly` so Mongoose does not validate unmodified paths.
+
+```javascript
+// Mongoose 9
+doc.name = null;
+doc.$ignore('name');
+await doc.save();
+
+// Mongoose 10
+doc.name = null;
+doc.unmarkModified('name');
+await doc.save({ validateModifiedOnly: true });
+```
+
+If you used `$ignore()` to skip a `required` check in some cases, like skipping `password` for existing users, use a `required` function instead:
+
+```javascript
+const userSchema = new Schema({
+  password: {
+    type: String,
+    required: function() {
+      return this.isNew;
+    }
+  }
+});
+```

@@ -3634,65 +3634,6 @@ describe('document', function() {
       assert.deepEqual(p.toObject().data.children, [{ name: 'Bob', age: 900 }]);
     });
 
-    it('ignore paths (gh-4480)', async function() {
-      const TestSchema = new Schema({
-        name: { type: String, required: true }
-      });
-
-      const Test = db.model('Parent', TestSchema);
-
-
-      await Test.create({ name: 'val' });
-
-      let doc = await Test.findOne();
-
-      doc.name = null;
-      doc.$ignore('name');
-
-      await doc.save();
-
-      doc = await Test.findById(doc._id);
-
-      assert.equal(doc.name, 'val');
-    });
-
-    it('ignore subdocs paths (gh-4480) (gh-6152)', async function() {
-      const childSchema = new Schema({
-        name: { type: String, required: true }
-      });
-      const testSchema = new Schema({
-        child: childSchema,
-        children: [childSchema]
-      });
-
-      const Test = db.model('Test', testSchema);
-
-
-      await Test.create({
-        child: { name: 'testSingle' },
-        children: [{ name: 'testArr' }]
-      });
-
-      let doc = await Test.findOne();
-      doc.child.name = null;
-      doc.child.$ignore('name');
-
-      await doc.save();
-
-      doc = await Test.findById(doc._id);
-
-      assert.equal(doc.child.name, 'testSingle');
-
-      doc.children[0].name = null;
-      doc.children[0].$ignore('name');
-
-      await doc.save();
-
-      doc = await Test.findById(doc._id);
-
-      assert.equal(doc.children[0].name, 'testArr');
-    });
-
     it('composite _ids (gh-4542)', function(done) {
       const schema = new Schema({
         _id: {

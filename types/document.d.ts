@@ -49,9 +49,6 @@ declare module 'mongoose' {
     /* Get all subdocs (by bfs) */
     $getAllSubdocs(): Document[];
 
-    /** Don't run validation on this path or persist changes to this path. */
-    $ignore(path: string): void;
-
     /** Checks if a path is set to its default. If no path set, checks if any path is set to its default. */
     $isDefault(path?: string): boolean;
 

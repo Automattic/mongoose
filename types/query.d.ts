@@ -68,11 +68,11 @@ declare module 'mongoose' {
     | 'translateAliases'
     | 'updatePipeline';
 
-  type MongooseBaseQueryOptions<DocType = unknown> = Pick<QueryOptions<DocType>, MongooseBaseQueryOptionKeys | 'timestamps' | 'lean'> & {
+  type MongooseBaseQueryOptions = Pick<QueryOptions, MongooseBaseQueryOptionKeys | 'timestamps' | 'lean'> & {
     [other: string]: any;
   };
 
-  type MongooseUpdateQueryOptions<DocType = unknown> = Pick<QueryOptions<DocType>, MongooseBaseQueryOptionKeys | 'timestamps'>;
+  type MongooseUpdateQueryOptions = Pick<QueryOptions, MongooseBaseQueryOptionKeys | 'timestamps'>;
 
   type ProjectionFields<DocType> = { [Key in keyof DocType]?: any } & Record<string, any>;
 
@@ -106,7 +106,7 @@ declare module 'mongoose' {
     [key: string]: any;
   }
 
-  interface QueryOptions<DocType = unknown> extends
+  interface QueryOptions extends
     PopulateOption,
     SessionOption {
     arrayFilters?: AnyObject[];
@@ -243,7 +243,7 @@ declare module 'mongoose' {
           : MergeType<ResultType, ExtractVirtualsForLean<TDocOverrides>>
       : ResultType;
 
-  type MergePopulatePaths<RawDocType, ResultType, QueryOp, Paths, TQueryHelpers, TDocOverrides = Record<string, never>> = QueryOp extends QueryOpThatReturnsDocument
+  type MergePopulatePaths<RawDocType, ResultType, QueryOp, Paths> = QueryOp extends QueryOpThatReturnsDocument
     ? ResultType extends null
       ? ResultType
       : ResultType extends (infer U)[]
@@ -256,7 +256,7 @@ declare module 'mongoose' {
     : MergeType<ResultType, Paths>;
 
   class Query<ResultType, DocType, out THelpers = {}, RawDocType = unknown, QueryOp = 'find', TDocOverrides = Record<string, never>, TLeanResultType = RawDocType> implements SessionOperation {
-    _mongooseOptions: QueryOptions<RawDocType>;
+    _mongooseOptions: QueryOptions;
 
     /**
      * Returns a wrapper around a [mongodb driver cursor](https://mongodb.github.io/node-mongodb-native/7.0/classes/FindCursor.html).
@@ -336,14 +336,14 @@ declare module 'mongoose' {
     /** Specifies this query as a `countDocuments` query. */
     countDocuments(
       criteria?: QueryFilter<RawDocType>,
-      options?: QueryOptions<RawDocType>
+      options?: QueryOptions
     ): QueryWithHelpers<number, DocType, THelpers, RawDocType, 'countDocuments', TDocOverrides, TLeanResultType>;
 
     /**
      * Returns a wrapper around a [mongodb driver cursor](https://mongodb.github.io/node-mongodb-native/7.0/classes/FindCursor.html).
      * A QueryCursor exposes a Streams3 interface, as well as a `.next()` function.
      */
-    cursor(options?: QueryOptions<RawDocType>): Cursor<Unpacked<ResultType>, QueryOptions<RawDocType>>;
+    cursor(options?: QueryOptions): Cursor<Unpacked<ResultType>, QueryOptions>;
 
     /**
      * Declare and/or execute this query as a `deleteMany()` operation. Works like
@@ -352,7 +352,7 @@ declare module 'mongoose' {
      */
     deleteMany(
       filter?: QueryFilter<RawDocType>,
-      options?: QueryOptions<RawDocType>
+      options?: QueryOptions
     ): QueryWithHelpers<any, DocType, THelpers, RawDocType, 'deleteMany', TDocOverrides, TLeanResultType>;
 
     /**
@@ -362,14 +362,14 @@ declare module 'mongoose' {
      */
     deleteOne(
       filter?: QueryFilter<RawDocType>,
-      options?: QueryOptions<RawDocType>
+      options?: QueryOptions
     ): QueryWithHelpers<any, DocType, THelpers, RawDocType, 'deleteOne', TDocOverrides, TLeanResultType>;
 
     /** Creates a `distinct` query: returns the distinct values of the given `field` that match `filter`. */
     distinct<DocKey extends string, ResultType = unknown>(
       field: DocKey,
       filter?: QueryFilter<RawDocType>,
-      options?: QueryOptions<RawDocType>
+      options?: QueryOptions
     ): QueryWithHelpers<
       Array<
         DocKey extends keyof WithLevel1NestedPaths<DocType>
@@ -399,7 +399,7 @@ declare module 'mongoose' {
     equals(val: any): this;
 
     /** Creates a `estimatedDocumentCount` query: counts the number of documents in the collection. */
-    estimatedDocumentCount(options?: QueryOptions<RawDocType>): QueryWithHelpers<
+    estimatedDocumentCount(options?: QueryOptions): QueryWithHelpers<
       number,
       DocType,
       THelpers,
@@ -425,7 +425,7 @@ declare module 'mongoose' {
     find(
       filter?: QueryFilter<RawDocType>,
       projection?: ProjectionType<RawDocType> | null,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<Array<DocType>, DocType, THelpers, RawDocType, 'find', TDocOverrides, TLeanResultType>;
 
     /** Executes the query as a find and also runs countDocuments, returning [documents, count]. Requires limit, and requires sort unless the schema has a `defaultSort`. */
@@ -435,64 +435,64 @@ declare module 'mongoose' {
     findOne(
       filter?: QueryFilter<RawDocType>,
       projection?: ProjectionType<RawDocType> | null,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<DocType | null, DocType, THelpers, RawDocType, 'findOne', TDocOverrides, TLeanResultType>;
 
     /** Creates a `findOneAndDelete` query: atomically finds the given document, deletes it, and returns the document as it was before deletion. */
     findOneAndDelete(
       filter?: QueryFilter<RawDocType>,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<DocType | null, DocType, THelpers, RawDocType, 'findOneAndDelete', TDocOverrides, TLeanResultType>;
 
     /** Creates a `findOneAndUpdate` query: atomically find the first document that matches `filter` and apply `update`. */
     findOneAndUpdate(
       filter: QueryFilter<RawDocType>,
       update: UpdateQuery<RawDocType>,
-      options: QueryOptions<RawDocType> & { includeResultMetadata: true }
+      options: QueryOptions & { includeResultMetadata: true }
     ): QueryWithHelpers<ModifyResult<DocType>, DocType, THelpers, RawDocType, 'findOneAndUpdate', TDocOverrides, TLeanResultType>;
     findOneAndUpdate(
       filter: QueryFilter<RawDocType>,
       update: UpdateQuery<RawDocType>,
-      options: QueryOptions<RawDocType> & { upsert: true } & ReturnsNewDoc
+      options: QueryOptions & { upsert: true } & ReturnsNewDoc
     ): QueryWithHelpers<DocType, DocType, THelpers, RawDocType, 'findOneAndUpdate', TDocOverrides, TLeanResultType>;
     findOneAndUpdate(
       filter?: QueryFilter<RawDocType>,
       update?: UpdateQuery<RawDocType>,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<DocType | null, DocType, THelpers, RawDocType, 'findOneAndUpdate', TDocOverrides, TLeanResultType>;
 
     /** Declares the query a findById operation. When executed, returns the document with the given `_id`. */
     findById(
       id: mongodb.ObjectId | any,
       projection?: ProjectionType<RawDocType> | null,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<DocType | null, DocType, THelpers, RawDocType, 'findOne', TDocOverrides, TLeanResultType>;
 
     /** Creates a `findByIdAndDelete` query, filtering by the given `_id`. */
     findByIdAndDelete(
       id: mongodb.ObjectId | any,
-      options: QueryOptions<RawDocType> & { includeResultMetadata: true }
+      options: QueryOptions & { includeResultMetadata: true }
     ): QueryWithHelpers<ModifyResult<DocType>, DocType, THelpers, RawDocType, 'findOneAndDelete', TDocOverrides, TLeanResultType>;
     findByIdAndDelete(
       id?: mongodb.ObjectId | any,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<DocType | null, DocType, THelpers, RawDocType, 'findOneAndDelete', TDocOverrides, TLeanResultType>;
 
     /** Creates a `findOneAndUpdate` query, filtering by the given `_id`. */
     findByIdAndUpdate(
       id: mongodb.ObjectId | any,
       update: UpdateQuery<RawDocType>,
-      options: QueryOptions<RawDocType> & { includeResultMetadata: true }
+      options: QueryOptions & { includeResultMetadata: true }
     ): QueryWithHelpers<any, DocType, THelpers, RawDocType, 'findOneAndUpdate', TDocOverrides, TLeanResultType>;
     findByIdAndUpdate(
       id: mongodb.ObjectId | any,
       update: UpdateQuery<RawDocType>,
-      options: QueryOptions<RawDocType> & { upsert: true } & ReturnsNewDoc
+      options: QueryOptions & { upsert: true } & ReturnsNewDoc
     ): QueryWithHelpers<DocType, DocType, THelpers, RawDocType, 'findOneAndUpdate', TDocOverrides, TLeanResultType>;
     findByIdAndUpdate(
       id?: mongodb.ObjectId | any,
       update?: UpdateQuery<RawDocType>,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<DocType | null, DocType, THelpers, RawDocType, 'findOneAndUpdate', TDocOverrides, TLeanResultType>;
 
     /** Specifies a `$geometry` condition */
@@ -509,7 +509,7 @@ declare module 'mongoose' {
     getFilter(): QueryFilter<RawDocType>;
 
     /** Gets query options. */
-    getOptions(): QueryOptions<RawDocType>;
+    getOptions(): QueryOptions;
 
     /** Gets a list of paths to be populated by this query */
     getPopulatedPaths(): Array<string>;
@@ -542,17 +542,6 @@ declare module 'mongoose' {
     j(val: boolean | null): this;
 
     /** Sets the lean option. */
-    lean(): QueryWithHelpers<
-      ResultType extends null
-        ? GetLeanResultType<TLeanResultType, ResultType, QueryOp> | null
-        : GetLeanResultType<TLeanResultType, ResultType, QueryOp>,
-      DocType,
-      THelpers,
-      RawDocType,
-      QueryOp,
-      TDocOverrides,
-      TLeanResultType
-      >;
     lean(
       val: LeanOptions & { virtuals: true | string[] }
     ): QueryWithHelpers<
@@ -566,7 +555,7 @@ declare module 'mongoose' {
       TDocOverrides
       >;
     lean(
-      val: true | LeanOptions
+      val?: true | LeanOptions
     ): QueryWithHelpers<
       ResultType extends null
         ? GetLeanResultType<TLeanResultType, ResultType, QueryOp> | null
@@ -661,7 +650,7 @@ declare module 'mongoose' {
      * Getter/setter around the current mongoose-specific options for this query
      * Below are the current Mongoose-specific options.
      */
-    mongooseOptions(val?: QueryOptions<RawDocType>): QueryOptions<RawDocType>;
+    mongooseOptions(val?: QueryOptions): QueryOptions;
 
     /** Specifies a `$ne` query condition. When called with one argument, the most recent path passed to `where()` is used. */
     ne(path: string, val: any): this;
@@ -724,7 +713,7 @@ declare module 'mongoose' {
       model?: string | Model<any, any>,
       match?: any
     ): QueryWithHelpers<
-      MergePopulatePaths<RawDocType, ResultType, QueryOp, Paths, THelpers, TDocOverrides>,
+      MergePopulatePaths<RawDocType, ResultType, QueryOp, Paths>,
       DocType,
       THelpers,
       UnpackedIntersection<RawDocType, Paths>,
@@ -735,7 +724,7 @@ declare module 'mongoose' {
     populate<Paths>(
       options: PopulateOptions | (PopulateOptions | string)[]
     ): QueryWithHelpers<
-      MergePopulatePaths<RawDocType, ResultType, QueryOp, Paths, THelpers, TDocOverrides>,
+      MergePopulatePaths<RawDocType, ResultType, QueryOp, Paths>,
       DocType,
       THelpers,
       UnpackedIntersection<RawDocType, Paths>,
@@ -773,7 +762,7 @@ declare module 'mongoose' {
     replaceOne(
       filter?: QueryFilter<RawDocType>,
       replacement?: DocType | AnyObject,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<any, DocType, THelpers, RawDocType, 'replaceOne', TDocOverrides, TLeanResultType>;
 
     /**
@@ -840,7 +829,7 @@ declare module 'mongoose' {
     set(path: string | Record<string, unknown>, value?: any): this;
 
     /** Sets query options. Some options only make sense for certain operations. */
-    setOptions(options: QueryOptions<RawDocType>, overwrite?: boolean): this;
+    setOptions(options: QueryOptions, overwrite?: boolean): this;
 
     /** Sets the query conditions to the provided JSON object. */
     setQuery(val: QueryFilter<RawDocType> | null): void;
@@ -887,7 +876,7 @@ declare module 'mongoose' {
     updateMany(
       filter: QueryFilter<RawDocType>,
       update: UpdateQuery<RawDocType> | UpdateWithAggregationPipeline,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<UpdateWriteOpResult, DocType, THelpers, RawDocType, 'updateMany', TDocOverrides, TLeanResultType>;
 
     /**
@@ -897,7 +886,7 @@ declare module 'mongoose' {
     updateOne(
       filter: QueryFilter<RawDocType>,
       update: UpdateQuery<RawDocType> | UpdateWithAggregationPipeline,
-      options?: QueryOptions<RawDocType> | null
+      options?: QueryOptions | null
     ): QueryWithHelpers<UpdateWriteOpResult, DocType, THelpers, RawDocType, 'updateOne', TDocOverrides, TLeanResultType>;
 
     /**

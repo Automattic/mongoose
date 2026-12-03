@@ -17,3 +17,7 @@ const schema = new Schema<User>({
 });
 
 const UserModel = model<User, UserModelInterface>('User', schema);
+
+// gh-16776: `string[]` projection used to make `ApplyProjection` treat the array as an object projection, ~10x slower type checking
+const fields: string[] = ['email'];
+UserModel.find({}, fields);

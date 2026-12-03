@@ -287,6 +287,10 @@ expect<
 expect<mongoose.ApplyProjection<{ _id: string; items: { a: string }[] }, { 'items.typo': 1 }>>().type.toBe<{ _id: string; items: Record<string, never>[] }>();
 expect<mongoose.ApplyProjection<ProjectionDoc, { typo: 1 }>>().type.toBe<{ _id: string }>();
 
+// gh-16776: array projections like `find({}, ['name'])` leave the type unchanged, same as string projections
+expect<mongoose.ApplyProjection<ProjectionDoc, string[]>>().type.toBe<ProjectionDoc>();
+expect<mongoose.ApplyProjection<ProjectionDoc, readonly ['name']>>().type.toBe<ProjectionDoc>();
+
 // Inclusive projection underneath array of scalars makes an array of nevers - `never[]`
 // means an array that must always be empty. That matches the MongoDB server - `tags.x: 1`
 // always returns empty array below.

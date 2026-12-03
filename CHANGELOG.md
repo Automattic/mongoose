@@ -1,3 +1,18 @@
+9.13.2 / 2026-12-02
+===================
+ * perf(document): avoid per-path work in validate() and $set() on wide schemas #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)
+ * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(schema): cast nested primitive array cells with arrayFilters after the parent path is cached #16758 [phatstraws](https://github.com/phatstraws)
+ * types: allow string[] projection for ProjectionType to avoid compiler perf regression #16782 #16777 #16776
+ * types(query): avoid wrapping lean<T[]>() result in a second array on later lean() calls #16773 #16771 #16523 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * docs: remove next() from pre middleware examples in subdocs and populate guides #16780 [PRIMITIFA](https://github.com/PRIMITIFA)
+ * docs(queries): remove findByIdAndRemove() from the list of query helpers [PRIMITIFA](https://github.com/PRIMITIFA)
+ * test: cover discriminator filters in bulkWrite deleteMany and multi-value $in #16775 [Trenyx](https://github.com/Trenyx)
+
+8.24.12 / 2026-12-01
+====================
+ * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)
+
 9.13.1 / 2026-11-24
 ===================
  * fix(schema): remove alias mapping in removeVirtual() #16733 [mayur-dhavan](https://github.com/mayur-dhavan)
@@ -28,6 +43,10 @@
  * docs(mongoose): drop useUnifiedTopology condition from connect() options #16738 [phatstraws](https://github.com/phatstraws)
  * docs(model): correct default for hydrate() strict option #16699 [ragib-mrb](https://github.com/ragib-mrb)
 
+8.24.11 / 2026-11-23
+====================
+ * fix: set dotted paths through document array elements into nested paths #16691 #16704 #16698 [hassanabrar202](https://github.com/hassanabrar202)
+
 9.12.3 / 2026-11-20
 ===================
  * fix(model): match pathsToSkip string paths exactly in Model.validate() #16706 [NotAFlightRisk](https://github.com/NotAFlightRisk)
@@ -51,6 +70,11 @@
  * fix(array): avoid converting BigInts to numbers in addToSet() #16693 [luantaraschi](https://github.com/luantaraschi)
  * docs: add EOL date for Mongoose 7 #16719
  * docs(mongoose): document missing options for set() #16703 [ragib-mrb](https://github.com/ragib-mrb)
+
+8.24.10 / 2026-11-16
+====================
+ * fix(query): make sanitizeFilter catch any fields that start with $ in top-level filter to avoid bypass using $_internalSchemaXor and other MongoDB internal expressions
+ * fix(query): hardening for sanitizeProjection
 
 8.24.9 / 2026-11-12
 ===================

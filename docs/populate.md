@@ -1000,9 +1000,8 @@ const userSchema = new Schema({
   following: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }]
 });
 
-userSchema.pre('find', function(next) {
+userSchema.pre('find', function() {
   this.populate('followers following');
-  next();
 });
 
 const User = mongoose.model('User', userSchema);
@@ -1013,12 +1012,11 @@ However, this will not work. By default, passing multiple paths to `populate()` 
 To avoid this, we have to add the `_recursed` option, so that our middleware will avoid populating recursively. The example below will make it work as expected.
 
 ```javascript
-userSchema.pre('find', function(next) {
+userSchema.pre('find', function() {
   if (this.options._recursed) {
-    return next();
+    return;
   }
   this.populate({ path: 'followers following', options: { _recursed: true } });
-  next();
 });
 ```
 

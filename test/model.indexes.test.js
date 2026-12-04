@@ -464,9 +464,15 @@ describe('model', function() {
     assert.notStrictEqual(OtherTest.$init, Test.$init);
     await OtherTest.init();
 
-    const indexes = await OtherTest.listIndexes();
+    let indexes = await OtherTest.listIndexes();
     assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'username_1']);
-    await OtherTest.collection.drop();
+
+    await db.dropDatabase();
+    await Test.init();
+    await OtherTest.init();
+
+    indexes = await OtherTest.listIndexes();
+    assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'username_1']);
   });
 
   it('skips automatic indexing on childSchema if autoIndex: false (gh-9150)', async function() {

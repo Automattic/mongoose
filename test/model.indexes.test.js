@@ -455,6 +455,20 @@ describe('model', function() {
     });
   });
 
+  it('creates indexes for a model registered again with another collection name (gh-16796)', async function() {
+    const schema = new Schema({ username: { type: String, unique: true } });
+    const Test = db.model('Test', schema);
+    await Test.init();
+
+    const OtherTest = db.model('Test', null, 'gh16796_other');
+    assert.notStrictEqual(OtherTest.$init, Test.$init);
+    await OtherTest.init();
+
+    const indexes = await OtherTest.listIndexes();
+    assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'username_1']);
+    await OtherTest.collection.drop();
+  });
+
   it('skips automatic indexing on childSchema if autoIndex: false (gh-9150)', async function() {
     const nestedSchema = mongoose.Schema({
       name: { type: String, index: true }

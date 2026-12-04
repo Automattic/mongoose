@@ -3844,6 +3844,27 @@ describe('Query', function() {
     });
   });
 
+  it('applies a lean transform to documents and subdocuments on find() with populate (gh-16798)', async function() {
+    const Test = db.model('Test', Schema({
+      name: String,
+      user: { type: mongoose.Types.ObjectId, ref: 'User' },
+      chapters: [Schema({ name: String })]
+    }));
+    const User = db.model('User', Schema({ name: String }));
+
+    const user = await User.create({ name: 'John Smith' });
+    await Test.create({ name: 'test', user, chapters: [{ name: 'Chapter 1' }] });
+
+    const transform = doc => {
+      doc.id = doc._id.toString();
+    };
+    const [doc] = await Test.find().populate('user').lean({ transform });
+
+    assert.strictEqual(doc.id, doc._id.toString());
+    assert.strictEqual(doc.chapters[0].id, doc.chapters[0]._id.toString());
+    assert.strictEqual(doc.user.id, user._id.toString());
+  });
+
   it('skips applying default projections over slice projections (gh-11940)', async function() {
     const commentSchema = new mongoose.Schema({
       comment: String

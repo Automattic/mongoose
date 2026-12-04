@@ -85,13 +85,21 @@ describe('schematype', function() {
       require('util').inherits(CustomObjectId, m.Schema.Types.ObjectId);
       mongoose.Schema.Types.CustomObjectId = CustomObjectId;
 
+      function CustomUUID(path, options) {
+        m.Schema.Types.UUID.call(this, path, options);
+      }
+      CustomUUID.prototype.cast = v => v;
+      require('util').inherits(CustomUUID, m.Schema.Types.UUID);
+      mongoose.Schema.Types.CustomUUID = CustomUUID;
+
       const s = new Schema({
         foo: { type: CustomNumber, required: true },
         bar: { type: CustomString, required: true },
-        baz: { type: CustomObjectId, required: true }
+        baz: { type: CustomObjectId, required: true },
+        qux: { type: CustomUUID, required: true }
       });
       const M = m.model('Test', s);
-      const doc = new M({ foo: 1, bar: '2', baz: new mongoose.Types.ObjectId() });
+      const doc = new M({ foo: 1, bar: '2', baz: new mongoose.Types.ObjectId(), qux: '09190f70-3d30-11e5-8814-0f4df9a59c41' });
       const err = doc.validateSync();
       assert.ifError(err);
     });

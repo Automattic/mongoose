@@ -8978,6 +8978,28 @@ describe('model: populate:', function() {
       assert.deepEqual(docs[1].children.map(c => c._id), [4]);
     });
 
+    it('preserves earlier ordered populate results if middleware clears a previous result array', async function() {
+      const childSchema = new Schema({ _id: Number });
+      let previousBatch;
+      childSchema.post('find', function(docs) {
+        if (previousBatch != null) {
+          previousBatch.length = 0;
+        }
+        previousBatch = docs;
+      });
+      const Child = db.model('Child', childSchema);
+      const Parent = db.model('Parent', new Schema({
+        childModel: String,
+        child: { type: Number, refPath: 'childModel' }
+      }));
+      await Child.create([{ _id: 1 }, { _id: 2 }]);
+      const parents = [1, 2].map(child => new Parent({ childModel: 'Child', child }));
+
+      await Parent.populate(parents, { path: 'child', perDocumentLimit: 1, ordered: true });
+
+      assert.deepEqual(parents.map(parent => parent.child?._id), [1, 2]);
+    });
+
     for (const ordered of [false, true]) {
       it(`tracks each refPath query result once with perDocumentLimit and ordered=${ordered}`, async function() {
         const Cat = db.model('Cat', new Schema({ _id: Number }));

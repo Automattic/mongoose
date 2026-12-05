@@ -8978,6 +8978,31 @@ describe('model: populate:', function() {
       assert.deepEqual(docs[1].children.map(c => c._id), [4]);
     });
 
+    for (const ordered of [false, true]) {
+      it(`tracks each refPath query result once with perDocumentLimit and ordered=${ordered}`, async function() {
+        const Cat = db.model('Cat', new Schema({ _id: Number }));
+        const Dog = db.model('Dog', new Schema({ _id: Number }));
+        const Parent = db.model('Parent', new Schema({
+          pets: [{ species: String, pet: { type: Number, refPath: 'pets.species' } }]
+        }));
+        await Cat.create({ _id: 1 });
+        await Dog.create({ _id: 2 });
+        const parents = [
+          new Parent({ pets: [{ species: 'Cat', pet: 1 }, { species: 'Dog', pet: 2 }] }),
+          new Parent({ pets: [{ species: 'Dog', pet: 2 }, { species: 'Cat', pet: 1 }] })
+        ];
+
+        await Parent.populate(parents, { path: 'pets.pet', perDocumentLimit: 2, ordered });
+
+        for (const parent of parents) {
+          assert.deepEqual(parent.pets.map(entry => entry.pet.constructor.modelName), parent.pets.map(entry => entry.species));
+          const childDocs = parent.$populated('pets.pet', true).options._childDocs;
+          assert.equal(childDocs.length, 4);
+          assert.equal(new Set(childDocs).size, childDocs.length);
+        }
+      });
+    }
+
     it('keeps the stored order of an array of refs when the ref model has a `defaultSort`', async function() {
       const Child = db.model('Child', Schema({ name: String }, { defaultSort: { name: 1 } }));
       const Parent = db.model('Parent', Schema({ children: [{ type: 'ObjectId', ref: 'Child' }] }));

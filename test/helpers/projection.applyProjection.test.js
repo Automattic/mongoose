@@ -22,6 +22,16 @@ describe('applyProjection', function() {
     assert.deepEqual(applyProjection(obj, { nested: { num3: 0 } }), { str: 'test', nested: { str2: 'test2' } });
   });
 
+  it('keeps top-level `_id` unless the projection excludes it', function() {
+    const obj = { _id: 12, str: 'test', nested: { _id: 42, str2: 'test2' } };
+
+    assert.deepEqual(applyProjection(obj, { str: 1 }), { _id: 12, str: 'test' });
+    assert.deepEqual(applyProjection(obj, { 'nested.str2': 1 }), { _id: 12, nested: { str2: 'test2' } });
+    assert.deepEqual(applyProjection(obj, { str: 1, _id: 0 }), { str: 'test' });
+    assert.deepEqual(applyProjection(obj, { _id: 1 }), { _id: 12 });
+    assert.deepEqual(applyProjection(obj, { str: 0, _id: 0 }), { nested: { _id: 42, str2: 'test2' } });
+  });
+
   it('handles projections underneath arrays (gh-14680)', function() {
     const obj = {
       _id: 12,
@@ -29,7 +39,7 @@ describe('applyProjection', function() {
       testArray: [{ _id: 42, field1: 'bar' }]
     };
 
-    assert.deepEqual(applyProjection(obj, { 'testArray.field1': 1 }), { testArray: [{ field1: 'bar' }] });
+    assert.deepEqual(applyProjection(obj, { 'testArray.field1': 1 }), { _id: 12, testArray: [{ field1: 'bar' }] });
     assert.deepEqual(applyProjection(obj, { 'testArray.field1': 0, _id: 0 }), { testField: 'foo', testArray: [{ _id: 42 }] });
   });
 });

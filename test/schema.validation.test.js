@@ -19,6 +19,22 @@ const Mixed = SchemaTypes.Mixed;
 
 describe('schema', function() {
   describe('validation', function() {
+    for (const [name, validator] of [['regexp', /^valid$/], ['function', () => false]]) {
+      it('handles outstanding validation when a ' + name + ' validator fails', async function() {
+        const schema = new Schema({ name: String });
+        let finishValidation;
+        schema.path('name').validate(() => new Promise(resolve => {
+          finishValidation = resolve;
+        }), 'async failure');
+        schema.path('name').validate(validator, 'sync failure');
+        const Model = mongoose.model('pending-validator-' + name, schema);
+
+        await assert.rejects(new Model({ name: 'invalid' }).validate(), /sync failure/);
+        finishValidation(false);
+        await new Promise(resolve => setImmediate(resolve));
+      });
+    }
+
     it('invalid arguments are rejected (1044)', function(done) {
       assert.throws(function() {
         new Schema({

@@ -1976,6 +1976,27 @@ describe('connections:', function() {
     assert.ok(res.mongoose.results[1].message.includes('not a number'));
   });
 
+  it('connection bulkWrite() records unregistered model errors at their input indexes', async function() {
+    const db = await start().asPromise();
+    try {
+      const ops = [{ model: 'Unregistered', name: 'insertOne', document: {} }];
+      const res = await db.bulkWrite(ops, { ordered: false });
+      assert.ok(res.mongoose.validationErrors[0] instanceof mongoose.Error.MissingSchemaError);
+      assert.deepStrictEqual(res.mongoose.results, res.mongoose.validationErrors);
+
+      await assert.rejects(
+        () => db.bulkWrite(ops, { ordered: false, throwOnValidationError: true }),
+        err => {
+          assert.ok(err.validationErrors[0] instanceof mongoose.Error.MissingSchemaError);
+          assert.deepStrictEqual(err.results, err.validationErrors);
+          return true;
+        }
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
   it('connection bulkWrite() throws validation errors when all unordered operations are invalid', async function() {
     const db = await start().asPromise();
 

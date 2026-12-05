@@ -1979,16 +1979,26 @@ describe('connections:', function() {
   it('connection bulkWrite() records unregistered model errors at their input indexes', async function() {
     const db = await start().asPromise();
     try {
-      const ops = [{ model: 'Unregistered', name: 'insertOne', document: {} }];
+      const ops = [
+        { name: 'insertOne', document: {} },
+        { model: 'Unregistered', name: 'insertOne', document: {} }
+      ];
+
+      function assertResults(results, validationErrors) {
+        assert.strictEqual(results.length, ops.length);
+        assert.match(validationErrors[0].message, /Must specify model/);
+        assert.ok(validationErrors[1] instanceof mongoose.Error.MissingSchemaError);
+        assert.strictEqual(results[0], validationErrors[0]);
+        assert.strictEqual(results[1], validationErrors[1]);
+      }
+
       const res = await db.bulkWrite(ops, { ordered: false });
-      assert.ok(res.mongoose.validationErrors[0] instanceof mongoose.Error.MissingSchemaError);
-      assert.deepStrictEqual(res.mongoose.results, res.mongoose.validationErrors);
+      assertResults(res.mongoose.results, res.mongoose.validationErrors);
 
       await assert.rejects(
         () => db.bulkWrite(ops, { ordered: false, throwOnValidationError: true }),
         err => {
-          assert.ok(err.validationErrors[0] instanceof mongoose.Error.MissingSchemaError);
-          assert.deepStrictEqual(err.results, err.validationErrors);
+          assertResults(err.results, err.validationErrors);
           return true;
         }
       );

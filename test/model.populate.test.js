@@ -9728,6 +9728,59 @@ describe('model: populate:', function() {
       assert.deepEqual(notifications.map(el => el.subject.name), ['Keanu', 'Bud']);
     });
 
+    it('uses each array entry\'s refPath model when models share an id (gh-16815)', async function() {
+      const childSchema = new Schema({ name: String });
+      const Product = db.model('Product', childSchema);
+      const Service = db.model('Service', childSchema);
+      const Order = db.model('Order', new Schema({
+        items: [{
+          targetModel: String,
+          target: {
+            type: Schema.Types.ObjectId,
+            refPath: function(doc, path) { return path.replace(/\.target$/, '.targetModel'); }
+          }
+        }]
+      }));
+      const product = await Product.create({ name: 'product' });
+      await Service.create({ _id: product._id, name: 'service' });
+      const productOnly = await Product.create({ name: 'other product' });
+      const order = await Order.create({
+        items: [
+          { targetModel: 'Product', target: product._id },
+          { targetModel: 'Service', target: product._id },
+          { targetModel: 'Product', target: productOnly._id },
+          { targetModel: 'Service', target: productOnly._id }
+        ]
+      });
+
+      for (const lean of [false, true]) {
+        for (const select of [undefined, 'name -_id']) {
+          const result = await Order.findById(order._id).lean(lean).populate('items.target', select);
+          const targets = result.items.slice(0, 3).map(item => item.target);
+          assert.deepEqual(targets.map(target => target.name), ['product', 'service', 'other product']);
+          assert.strictEqual(result.items[3].target, null);
+          const expectedIds = select == null ? [product._id, product._id, productOnly._id] : [undefined, undefined, undefined];
+          assert.deepEqual(targets.map(target => target._id), expectedIds);
+        }
+      }
+    });
+
+    it('uses the refPath model for lean parents when models share an id', async function() {
+      const childSchema = new Schema({ name: String });
+      const Product = db.model('Product', childSchema);
+      const Service = db.model('Service', childSchema);
+      const Comment = db.model('Comment', new Schema({
+        onModel: String,
+        doc: { type: Schema.Types.ObjectId, refPath: 'onModel' }
+      }));
+      const product = await Product.create({ name: 'product' });
+      await Service.create({ _id: product._id, name: 'service' });
+      await Comment.create([{ onModel: 'Product', doc: product._id }, { onModel: 'Service', doc: product._id }]);
+
+      const comments = await Comment.find().sort({ onModel: 1 }).lean().populate('doc');
+      assert.deepEqual(comments.map(comment => comment.doc.name), ['product', 'service']);
+    });
+
     it('skips checking `refPath` if the path to populate is undefined (gh-9340)', async function() {
       const firstSchema = Schema({
         ref: String,

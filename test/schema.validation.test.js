@@ -238,6 +238,19 @@ describe('schema', function() {
       await Test.path('status').doValidate(42);
     });
 
+    it('string enum with null as the first value (gh-16812)', async function() {
+      const Test = new Schema({
+        state: { type: String, enum: [null, 'a', 'b'] }
+      });
+
+      assert.deepStrictEqual(Test.path('state').enumValues, [null, 'a', 'b']);
+      await Test.path('state').doValidate(null);
+      await Test.path('state').doValidate('a');
+      const err = await Test.path('state').doValidate('zzz').then(() => null, err => err);
+      assert.ok(err);
+      assert.equal(err.kind, 'enum');
+    });
+
     it('string regexp', async function() {
       const Test = new Schema({
         simple: { type: String, match: /[a-z]/ }

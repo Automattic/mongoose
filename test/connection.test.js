@@ -1532,7 +1532,7 @@ describe('connections:', function() {
       const officeSchema = new Schema({ name: String }, { autoIndex: false });
       const Office = connection.model('Office', officeSchema);
 
-      // ensure all colections exist
+      // ensure all collections exist
       // otherwise `listIndexes` randomly fails because a collection hasn't been created in the database yt.
       await Promise.all([
         Building.createCollection(),

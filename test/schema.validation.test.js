@@ -495,6 +495,26 @@ describe('schema', function() {
         }
       });
 
+      it('uuid required custom required', async function() {
+        const requiredOrig = mongoose.Schema.Types.UUID.checkRequired();
+        const nil = '00000000-0000-0000-0000-000000000000';
+        mongoose.Schema.Types.UUID.checkRequired(v => v != null && v.toString() !== nil);
+        try {
+          const schema = new Schema({
+            id: { type: 'UUID', required: true }
+          });
+
+          await assert.rejects(
+            schema.path('id').doValidate(nil),
+            ValidatorError
+          );
+
+          await schema.path('id').doValidate(uuidv4());
+        } finally {
+          mongoose.Schema.Types.UUID.checkRequired(requiredOrig);
+        }
+      });
+
       it('boolean required', async function() {
         const Animal = new Schema({
           isFerret: { type: Boolean, required: true }

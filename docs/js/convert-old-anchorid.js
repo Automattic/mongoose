@@ -69,7 +69,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // function to fix dox not recognizing async functions and resulting in inproper anchors
+  // function to fix dox not recognizing async functions and resulting in improper anchors
   function fixNoAsyncFn() {
     const anchorSlice = anchor.slice(1);
     // dont modify anchor if it already exists

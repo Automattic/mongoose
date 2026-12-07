@@ -426,6 +426,16 @@ describe('aggregate: ', function() {
     });
   });
 
+  describe('option()', function() {
+    it('ignores `__proto__` in options', function() {
+      const aggregate = new Aggregate();
+      aggregate.option(JSON.parse('{ "__proto__": { "middleware": false }, "maxTimeMS": 1000 }'));
+      assert.strictEqual(Object.getPrototypeOf(aggregate.options), Object.prototype);
+      assert.strictEqual(aggregate.options.middleware, undefined);
+      assert.strictEqual(aggregate.options.maxTimeMS, 1000);
+    });
+  });
+
   describe('redact', function() {
     const pipelineResult = [{ $redact: { $cond: { if: { $eq: ['$level', 5] }, then: '$$PRUNE', else: '$$DESCEND' } } }];
     it('works', function() {

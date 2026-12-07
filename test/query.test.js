@@ -1215,6 +1215,11 @@ describe('Query', function() {
         assert.equal(query.options.tailable, true);
         assert.equal(query.options.awaitData, true);
       });
+      it('handles objects whose prototype has no constructor', function() {
+        const query = new Query({});
+        query.tailable(Object.create(Object.create(null)));
+        assert.equal(query.options.tailable, true);
+      });
     });
 
     describe('comment', function() {

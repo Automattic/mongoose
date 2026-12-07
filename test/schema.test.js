@@ -856,6 +856,18 @@ describe('schema', function() {
         ]);
       });
 
+      it('keeps index options with a null prototype when calling `expires()`', function() {
+        const schema = new Schema({
+          createdAt: { type: Date, index: Object.assign(Object.create(null), { unique: true }) }
+        });
+
+        schema.path('createdAt').expires('1h');
+
+        const index = schema.path('createdAt')._index;
+        assert.equal(index.unique, true);
+        assert.equal(index.expireAfterSeconds, 60 * 60);
+      });
+
       it('compound based on name (gh-6499)', function() {
         const testSchema = new Schema({
           prop1: { type: String, index: { name: 'test1' } },

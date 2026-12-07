@@ -381,6 +381,32 @@ describe('Map', function() {
       assert.equal(populated.apiKeys.get('twitter').key, 'key');
     });
 
+    it('populate entire map on POJO with a null prototype', async function() {
+      const UserSchema = new mongoose.Schema({
+        apiKeys: {
+          type: Map,
+          of: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Test'
+          }
+        }
+      });
+
+      const KeySchema = new mongoose.Schema({ key: String });
+
+      const User = db.model('User', UserSchema);
+      const Key = db.model('Test', KeySchema);
+
+      const key = await Key.create({ key: 'abc123' });
+
+      const populated = await User.populate(
+        { apiKeys: Object.assign(Object.create(null), { github: key._id }) },
+        'apiKeys'
+      );
+
+      assert.equal(populated.apiKeys.get('github').key, 'abc123');
+    });
+
     it('populate entire map in doc', async function() {
       const UserSchema = new mongoose.Schema({
         apiKeys: {

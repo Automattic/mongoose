@@ -199,10 +199,24 @@ describe('insertMany()', function() {
 
     const docs = await User.find().sort({ name: 1 });
     assert.equal(docs.length, 2);
-    for (const doc of docs) {
-      assert.equal(doc.created_at.valueOf(), past.valueOf());
-      assert.equal(doc.updated_at.valueOf(), past.valueOf());
-    }
+    assert.equal(docs[0].created_at.valueOf(), past.valueOf());
+    assert.equal(docs[0].updated_at.valueOf(), past.valueOf());
+    assert.equal(docs[1].created_at.valueOf(), past.valueOf());
+    assert.equal(docs[1].updated_at.valueOf(), past.valueOf());
+  });
+
+  it('insertMany() keeps user-provided timestamps when getters return falsy values', async function() {
+    const schema = new Schema({
+      name: String,
+      created_at: { type: Date, get: () => undefined }
+    }, { timestamps: { createdAt: 'created_at', updatedAt: false } });
+    const User = db.model('User', schema);
+    const past = new Date('2020-01-01T00:00:00.000Z');
+
+    await User.insertMany([{ name: 'User1', created_at: past }]);
+
+    const doc = await User.findOne().lean();
+    assert.equal(doc.created_at.valueOf(), past.valueOf());
   });
 
   it('insertMany() with nested timestamps (gh-12060)', async function() {

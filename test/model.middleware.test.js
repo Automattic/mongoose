@@ -306,6 +306,25 @@ describe('model middleware', function() {
     }
   });
 
+  it('supports skipping save() with skipMiddlewareFunction() (gh-16818)', async function() {
+    const schema = new Schema({ name: String });
+
+    let postArg = null;
+    schema.pre('save', function() {
+      throw mongoose.skipMiddlewareFunction('skipped');
+    });
+    schema.post('save', function(arg) {
+      postArg = arg;
+    });
+
+    const Test = db.model('Test', schema);
+    const doc = new Test({ name: 'test' });
+    const res = await doc.save();
+    assert.strictEqual(res, doc);
+    assert.strictEqual(postArg, 'skipped');
+    assert.equal(await Test.countDocuments(), 0);
+  });
+
   it('validate + remove', async function() {
     const schema = new Schema({
       title: String

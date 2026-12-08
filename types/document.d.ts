@@ -74,12 +74,19 @@ declare module 'mongoose' {
      */
     $inc(path: string | string[], val?: number): this;
 
+    /** Alias for `init()`. */
+    $init(obj: AnyObject, opts?: AnyObject): this;
+
     /**
      * Returns true if the given path is nullish or only contains empty objects.
      * Useful for determining whether this subdoc will get stripped out by the
      * [minimize option](/docs/guide.html#minimize).
      */
     $isEmpty(path: string): boolean;
+
+    /** Alias for `isModified()`. */
+    $isModified<T extends keyof DocType>(path?: T | Array<T>, options?: { ignoreAtomics?: boolean } | null): boolean;
+    $isModified(path?: string | Array<string>, options?: { ignoreAtomics?: boolean } | null): boolean;
 
     /** Checks if a path is invalid */
     $isValid(path: string): boolean;
@@ -104,6 +111,9 @@ declare module 'mongoose' {
      */
     $op: 'save' | 'validate' | 'remove' | null;
 
+    /** Alias for `populated()`. */
+    $populated(path: string): any;
+
     /**
      * Restore this document's change tracking state to the given snapshot.
      * Note that `$restoreModifiedPathsSnapshot()` does **not** modify the document's
@@ -122,6 +132,11 @@ declare module 'mongoose' {
     $set(path: string | Record<string, any>, val: any, type: any, options?: DocumentSetOptions): this;
     $set(path: string | Record<string, any>, val: any, options?: DocumentSetOptions): this;
     $set(value: string | Record<string, any>): this;
+
+    /** Alias for `validate()`. */
+    $validate<T extends keyof DocType>(pathsToValidate?: T | T[], options?: Omit<ValidateOptions, 'pathsToSkip'> & AnyObject): Promise<void>;
+    $validate(pathsToValidate?: pathsToValidate, options?: Omit<ValidateOptions, 'pathsToSkip'> & AnyObject): Promise<void>;
+    $validate(options: ValidateOptions): Promise<void>;
 
     /** Set this property to add additional query filters when Mongoose saves this document and `isNew` is false. */
     $where: Record<string, unknown>;

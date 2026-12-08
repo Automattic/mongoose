@@ -268,6 +268,13 @@ describe('aggregate: ', function() {
       assert.deepEqual(aggregate._pipeline, [{ $sort: { a: 1, b: 1, c: -1 } }, { $sort: { b: -1 } }]);
     });
 
+    it('(object with null prototype)', function() {
+      const aggregate = new Aggregate();
+
+      aggregate.sort(Object.assign(Object.create(null), { a: 1, b: 'desc' }));
+      assert.deepEqual(aggregate._pipeline, [{ $sort: { a: 1, b: -1 } }]);
+    });
+
     it('(string)', function() {
       const aggregate = new Aggregate();
 
@@ -433,6 +440,16 @@ describe('aggregate: ', function() {
       assert.equal(aggregate.model(model), model);
       assert.equal(aggregate._model, model);
       assert.equal(aggregate.model(), model);
+    });
+  });
+
+  describe('option()', function() {
+    it('ignores `__proto__` in options', function() {
+      const aggregate = new Aggregate();
+      aggregate.option(JSON.parse('{ "__proto__": { "middleware": false }, "maxTimeMS": 1000 }'));
+      assert.strictEqual(Object.getPrototypeOf(aggregate.options), Object.prototype);
+      assert.strictEqual(aggregate.options.middleware, undefined);
+      assert.strictEqual(aggregate.options.maxTimeMS, 1000);
     });
   });
 

@@ -1,3 +1,16 @@
+9.13.3 / 2026-12-08
+===================
+ * perf(document): skip $isModified() when setting nested paths without a prior value #16790 #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)
+ * fix: avoid special properties in aggregate and query setOptions logic
+ * fix(query): run transforms once for findOneAndUpdate, findOneAndReplace and findOneAndDelete #16772 #16770 #14240 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(document): skip iterating through buffers when validating underneath document array with includeChildren set #16802 #16765
+ * fix(query): apply lean transform on find() with populate #16799 #16798 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(model): don't inherit the parent's init promise in __subclass() #16797 #16796 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(connection+model): clear and re-run init on subclassed models #16800 #16797
+ * fix(schema): make UUID paths use the checkRequired() override #16792 [JohanesPeterV](https://github.com/JohanesPeterV)
+ * fix: treat objects with a null prototype as plain objects #16764 [AlgoWanderer](https://github.com/AlgoWanderer)
+ * fix(model): don't overwrite custom timestamp paths in insertMany() when timestamps option is set #16817 [bhargavjoshi1237](https://github.com/bhargavjoshi1237)
+
 9.13.2 / 2026-12-02
 ===================
  * perf(document): avoid per-path work in validate() and $set() on wide schemas #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)

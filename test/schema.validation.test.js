@@ -19,25 +19,47 @@ const Mixed = SchemaTypes.Mixed;
 
 describe('schema', function() {
   describe('validation', function() {
-    for (const [description, validator, message, expectedError] of [
-      ['a regexp fails', /^valid$/, 'sync failure', /sync failure/],
-      ['a function returns false', () => false, 'sync failure', /sync failure/],
-      ['a message formatter throws', () => false, () => { throw new Error('formatter failure'); }, /formatter failure/]
-    ]) {
-      it('handles outstanding validation when ' + description, async function() {
-        const schema = new Schema({ name: String });
-        let finishValidation;
+    describe('pending async validator when a later sync validator fails', function() {
+      let finishValidation;
+      let schema;
+
+      beforeEach(function() {
+        schema = new Schema({ name: String });
         schema.path('name').validate(() => new Promise(resolve => {
           finishValidation = resolve;
         }), 'async failure');
-        schema.path('name').validate(validator, message);
-        const Model = mongoose.model('pending-validator-' + description, schema);
+      });
 
-        await assert.rejects(new Model({ name: 'invalid' }).validate(), expectedError);
+      it('handles async rejection when a regexp validator fails', async function() {
+        schema.path('name').validate(/^valid$/, 'sync failure');
+        const Model = mongoose.model('pending-validator-regexp', schema);
+
+        await assert.rejects(new Model({ name: 'invalid' }).validate(), /sync failure/);
         finishValidation(false);
+        // Unhandled rejection from the async validator fails the test via test/common.js
         await new Promise(resolve => setImmediate(resolve));
       });
-    }
+
+      it('handles async rejection when a function validator returns false', async function() {
+        schema.path('name').validate(() => false, 'sync failure');
+        const Model = mongoose.model('pending-validator-function', schema);
+
+        await assert.rejects(new Model({ name: 'invalid' }).validate(), /sync failure/);
+        finishValidation(false);
+        // Unhandled rejection from the async validator fails the test via test/common.js
+        await new Promise(resolve => setImmediate(resolve));
+      });
+
+      it('handles async rejection when a message formatter throws', async function() {
+        schema.path('name').validate(() => false, () => { throw new Error('formatter failure'); });
+        const Model = mongoose.model('pending-validator-formatter', schema);
+
+        await assert.rejects(new Model({ name: 'invalid' }).validate(), /formatter failure/);
+        finishValidation(false);
+        // Unhandled rejection from the async validator fails the test via test/common.js
+        await new Promise(resolve => setImmediate(resolve));
+      });
+    });
 
     it('invalid arguments are rejected (1044)', function(done) {
       assert.throws(function() {

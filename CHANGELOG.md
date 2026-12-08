@@ -1,3 +1,7 @@
+7.8.15 / 2026-12-08
+===================
+ * fix: avoid special properties in aggregate and query setOptions logic
+
 7.8.14 / 2026-11-16
 ====================
  * fix(query): make sanitizeFilter catch any fields that start with $ in top-level filter to avoid bypass using $_internalSchemaXor and other MongoDB internal expressions

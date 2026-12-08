@@ -531,7 +531,7 @@ The original object passed to the schema constructor
 
 Returns a new schema that has the `paths` from the original schema, minus the omitted ones.
 
-This method is analagous to [Lodash's `omit()` function](https://lodash.com/docs/#omit) for Mongoose schemas.
+This method is analogous to [Lodash's `omit()` function](https://lodash.com/docs/#omit) for Mongoose schemas.
 
 #### Example:
 
@@ -612,7 +612,7 @@ in this schema, and the values are instances of the SchemaType class.
 
 Returns a new schema that has the picked `paths` from this schema.
 
-This method is analagous to [Lodash's `pick()` function](https://lodash.com/docs/4.17.15#pick) for Mongoose schemas.
+This method is analogous to [Lodash's `pick()` function](https://lodash.com/docs/4.17.15#pick) for Mongoose schemas.
 
 #### Example:
 
@@ -829,7 +829,7 @@ in MongoDB.
 
 ### Parameters
 
-- `path` \<string|Array\> The virutal path(s) to remove.
+- `path` \<string|Array\> The virtual path(s) to remove.
 
 Removes the given virtual or virtuals from the schema.
 

@@ -306,6 +306,91 @@ describe('model middleware', function() {
     }
   });
 
+  it('supports skipping save() with skipMiddlewareFunction() (gh-16818)', async function() {
+    const schema = new Schema({ name: String });
+
+    let postArg = null;
+    schema.pre('save', function() {
+      throw mongoose.skipMiddlewareFunction('skipped');
+    });
+    schema.post('save', function(arg) {
+      postArg = arg;
+    });
+
+    const Test = db.model('Test', schema);
+    const doc = new Test({ name: 'test' });
+    const res = await doc.save();
+    assert.strictEqual(res, doc);
+    assert.strictEqual(postArg, 'skipped');
+    assert.equal(await Test.countDocuments(), 0);
+  });
+
+  it('skipMiddlewareFunction() in pre(validate) skips validation but not save() (gh-16818)', async function() {
+    const schema = new Schema({ name: { type: String, required: true } });
+    schema.pre('validate', function() {
+      throw mongoose.skipMiddlewareFunction();
+    });
+
+    const Test = db.model('Test', schema);
+    const doc = new Test({});
+    const res = await doc.save();
+    assert.strictEqual(res, doc);
+    assert.equal(await Test.countDocuments({ _id: doc._id }), 1);
+  });
+
+  it('skipMiddlewareFunction() in subdocument pre(save) does not skip parent save() (gh-16818)', async function() {
+    const childSchema = new Schema({ name: String });
+    childSchema.pre('save', function() {
+      throw mongoose.skipMiddlewareFunction();
+    });
+    const schema = new Schema({ children: [childSchema] });
+
+    const Test = db.model('Test', schema);
+    const doc = new Test({ children: [{ name: 'child' }] });
+    const res = await doc.save();
+    assert.strictEqual(res, doc);
+    const fromDb = await Test.findById(doc._id).orFail();
+    assert.equal(fromDb.children[0].name, 'child');
+  });
+
+  it('skipMiddlewareFunction() in subdocument pre(validate) skips only that subdoc validation (gh-16818)', async function() {
+    const childSchema = new Schema({ name: { type: String, required: true } });
+    childSchema.pre('validate', function() {
+      throw mongoose.skipMiddlewareFunction();
+    });
+    const schema = new Schema({ child: childSchema, children: [childSchema] });
+
+    const Test = db.model('Test', schema);
+    const doc = new Test({ child: {}, children: [{}] });
+    const res = await doc.save();
+    assert.strictEqual(res, doc);
+    assert.equal(await Test.countDocuments({ _id: doc._id }), 1);
+  });
+
+  it('skipMiddlewareFunction() in one array subdoc pre(validate) still waits for other subdocs to validate (gh-16818)', async function() {
+    const childSchema = new Schema({
+      name: {
+        type: String,
+        validate: async v => {
+          await new Promise(resolve => setTimeout(resolve, 20));
+          return v !== 'bad';
+        }
+      }
+    }, { discriminatorKey: 'kind' });
+    const schema = new Schema({ children: [childSchema] });
+    const skipSchema = new Schema({});
+    skipSchema.pre('validate', function() {
+      throw mongoose.skipMiddlewareFunction();
+    });
+    schema.path('children').discriminator('Skip', skipSchema);
+
+    const Test = db.model('Test', schema);
+    const err = await new Test({ children: [{ kind: 'Skip', name: 'bad' }, { name: 'bad' }] }).save().then(() => null, err => err);
+    assert.ok(err instanceof mongoose.Error.ValidationError);
+    assert.deepStrictEqual(Object.keys(err.errors), ['children.1.name']);
+    assert.equal(await Test.countDocuments(), 0);
+  });
+
   it('validate + remove', async function() {
     const schema = new Schema({
       title: String

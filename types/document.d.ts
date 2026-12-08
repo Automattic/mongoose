@@ -121,9 +121,9 @@ declare module 'mongoose' {
     $set(value: string | Record<string, any>): this;
 
     /** Alias for `validate()`. */
-    $validate<T extends keyof DocType>(pathsToValidate?: T | T[], options?: Omit<ValidateOptions, 'pathsToSkip'> & AnyObject): Promise<void>;
-    $validate(pathsToValidate?: pathsToValidate, options?: Omit<ValidateOptions, 'pathsToSkip'> & AnyObject): Promise<void>;
-    $validate(options: ValidateOptions): Promise<void>;
+    $validate<T extends keyof DocType>(pathsToValidate?: T | T[], options?: AnyObject): Promise<void>;
+    $validate(pathsToValidate?: pathsToValidate, options?: AnyObject): Promise<void>;
+    $validate(options: { pathsToSkip?: pathsToSkip }): Promise<void>;
 
     /** Set this property to add additional query filters when Mongoose saves this document and `isNew` is false. */
     $where: Record<string, unknown>;

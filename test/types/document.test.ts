@@ -801,12 +801,12 @@ function testObjectIdsInsideMaps() {
 async function dollarPrefixedAliases() {
   const doc = new Test({ name: 'test' });
 
-  expect(doc.$init({ name: 'test' })).type.toBe<typeof doc>();
-  expect(doc.$isModified()).type.toBe<boolean>();
-  expect(doc.$isModified('name')).type.toBe<boolean>();
-  expect(doc.$isModified(['name'], { ignoreAtomics: true })).type.toBe<boolean>();
-  expect(doc.$populated('name')).type.toBe<any>();
-  expect(await doc.$validate()).type.toBe<void>();
-  expect(await doc.$validate('name')).type.toBe<void>();
-  expect(await doc.$validate({ pathsToSkip: ['name'] })).type.toBe<void>();
+  expectType<typeof doc>(doc.$init({ name: 'test' }));
+  expectType<boolean>(doc.$isModified());
+  expectType<boolean>(doc.$isModified('name'));
+  expectType<boolean>(doc.$isModified(['name'], { ignoreAtomics: true }));
+  expectType<any>(doc.$populated('name'));
+  expectType<void>(await doc.$validate());
+  expectType<void>(await doc.$validate('name'));
+  expectType<void>(await doc.$validate({ pathsToSkip: ['name'] }));
 }

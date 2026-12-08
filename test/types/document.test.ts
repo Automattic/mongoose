@@ -9,7 +9,8 @@ import {
   HydratedSingleSubdocument,
   DefaultSchemaOptions,
   ObtainSchemaGeneric,
-  ResolveSchemaOptions
+  ResolveSchemaOptions,
+  SchemaTimestampsConfig
 } from 'mongoose';
 import { DeleteResult } from 'mongodb';
 import { autoTypedModel } from './models.test';
@@ -1045,4 +1046,11 @@ async function dollarPrefixedAliases() {
   expect(await doc.$validate()).type.toBe<void>();
   expect(await doc.$validate('name')).type.toBe<void>();
   expect(await doc.$validate({ pathsToSkip: ['name'] })).type.toBe<void>();
+}
+
+function dollarTimestamps() {
+  const doc = new Test({ name: 'test' });
+
+  expect(doc.$timestamps()).type.toBe<boolean | SchemaTimestampsConfig | undefined>();
+  expect(doc.$timestamps(false)).type.toBe<typeof doc>();
 }

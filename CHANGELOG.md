@@ -1,3 +1,8 @@
+8.24.13 / 2026-12-08
+====================
+ * fix: avoid special properties in aggregate and query setOptions logic
+ * types(document): add missing typings for $init(), $isModified(), $populated() and $validate() #16791 [akashdeep62992-star](https://github.com/akashdeep62992-star)
+
 8.24.12 / 2026-12-01
 ====================
  * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)

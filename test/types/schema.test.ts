@@ -2459,3 +2459,13 @@ async function gh16564() {
   type RawDocType = InferRawDocType<{ priority: { type: typeof Schema.Types.Int32, required: true } }>;
   ExpectType<number>({} as RawDocType['priority']);
 }
+
+async function schemaTypeCastFunctionAndDoValidate() {
+  const schema = new Schema({ age: Number });
+  const path = schema.path('age');
+
+  ExpectType<Function>(path.castFunction());
+  ExpectType<Function>(path.castFunction((v: unknown) => v));
+  ExpectType<Function>(path.castFunction(false));
+  ExpectType<void>(await path.doValidate(42, null));
+}

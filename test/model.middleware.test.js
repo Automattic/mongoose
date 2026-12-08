@@ -338,6 +338,29 @@ describe('model middleware', function() {
     assert.equal(await Test.countDocuments({ _id: doc._id }), 1);
   });
 
+  it('skipMiddlewareFunction() in pre(validate) runs post(validate) hooks as success (gh-16818)', async function() {
+    const schema = new Schema({ name: { type: String, required: true } });
+    const calls = [];
+    schema.pre('validate', function() {
+      throw mongoose.skipMiddlewareFunction();
+    });
+    schema.post('validate', function(doc) {
+      calls.push(['post', doc]);
+    });
+    schema.post('validate', function(err, doc, next) {
+      calls.push(['error', err]);
+      next(err);
+    });
+
+    const Test = db.model('Test', schema);
+    const doc = new Test({});
+    await doc.validate();
+    assert.deepStrictEqual(calls, [['post', doc]]);
+
+    await Test.insertMany([{}]);
+    assert.equal(await Test.countDocuments(), 1);
+  });
+
   it('skipMiddlewareFunction() in subdocument pre(save) does not skip parent save() (gh-16818)', async function() {
     const childSchema = new Schema({ name: String });
     childSchema.pre('save', function() {

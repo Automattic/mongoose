@@ -1,3 +1,7 @@
+6.13.14 / 2026-12-08
+====================
+ * fix: avoid special properties in aggregate and query setOptions logic
+
 6.13.13 / 2026-11-16
 ====================
  * fix(isBsonType): ignore user-specified _bsontype property

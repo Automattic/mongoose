@@ -133,7 +133,7 @@ declare module 'mongoose' {
      * default when using `save()` and `bulkSave()`.
      */
     $timestamps(): boolean | SchemaTimestampsConfig | undefined;
-    $timestamps(value: boolean): this;
+    $timestamps(value: boolean | null): this;
 
     /** Alias for `set()`, used internally to avoid conflicts */
     $set(path: string | Record<string, any>, val: any, type: any, options?: DocumentSetOptions): this;

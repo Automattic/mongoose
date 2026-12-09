@@ -376,6 +376,24 @@ describe('model middleware', function() {
     assert.equal(fromDb.children[0].name, 'child');
   });
 
+  it('skipMiddlewareFunction() in subdocument pre(deleteOne) does not skip parent save() (gh-16818)', async function() {
+    const childSchema = new Schema({ name: String });
+    childSchema.pre('deleteOne', { document: true, query: false }, function() {
+      throw mongoose.skipMiddlewareFunction();
+    });
+    const schema = new Schema({ name: String, children: [childSchema] });
+
+    const Test = db.model('Test', schema);
+    const doc = await Test.create({ name: 'parent', children: [{ name: 'child' }] });
+    doc.children[0].deleteOne();
+    doc.name = 'updated';
+    const res = await doc.save();
+    assert.strictEqual(res, doc);
+    const fromDb = await Test.findById(doc._id).orFail();
+    assert.equal(fromDb.name, 'updated');
+    assert.equal(fromDb.children.length, 0);
+  });
+
   it('skipMiddlewareFunction() in subdocument pre(validate) skips only that subdoc validation (gh-16818)', async function() {
     const childSchema = new Schema({ name: { type: String, required: true } });
     childSchema.pre('validate', function() {

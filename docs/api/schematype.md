@@ -165,7 +165,7 @@ Overrides `SchemaType.cast()`.
     // Disallow `null` for numbers, and don't try to cast any values to
     // numbers, so even strings like '123' will cause a CastError.
     const number = new mongoose.Number('mypath', {});
-    number.cast(function(v) {
+    number.castFunction(function(v) {
       assert.ok(v === undefined || typeof v === 'number');
       return v;
     });
@@ -228,7 +228,7 @@ Defaults can be either `functions` which return the value to use as the default 
 
 ### Returns
 
-- \<any\> If no validators, returns the output from calling `fn`, otherwise no return
+- \<Promise<void>,void\> Resolves if `value` passes all validators, rejects with the first validation error otherwise
 
 Performs a validation of `value` using the validators declared for this SchemaType.
 

@@ -493,7 +493,7 @@ Alias for `set()`, used internally to avoid conflicts
 
 ### Parameters
 
-- `[value]` \<boolean\> overwrite the current session
+- `[value]` \<boolean\> overwrite the current timestamps configuration
 
 ### Returns
 

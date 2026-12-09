@@ -802,13 +802,14 @@ Mongoose-specific interface that defines functions like `find()`.
 - `result` \<any\>
 
 Use this function in `pre()` middleware to skip calling the wrapped function.
+You must `throw` the result: returning it from a pre hook has no effect.
 
 #### Example:
 
     schema.pre('save', function() {
       // Will skip executing `save()`, but will execute post hooks as if
       // `save()` had executed with the result `{ matchedCount: 0 }`
-      return mongoose.skipMiddlewareFunction({ matchedCount: 0 });
+      throw mongoose.skipMiddlewareFunction({ matchedCount: 0 });
     });
 
 ## `Mongoose.prototype.startSession()`

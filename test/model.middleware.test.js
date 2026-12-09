@@ -376,6 +376,27 @@ describe('model middleware', function() {
     assert.equal(fromDb.children[0].name, 'child');
   });
 
+  it('skipMiddlewareFunction() in subdocument pre(save) runs post(save) as success on subdoc.save() (gh-16818)', async function() {
+    const childSchema = new Schema({ name: String });
+    const calls = [];
+    childSchema.pre('save', function() {
+      throw mongoose.skipMiddlewareFunction('skipped');
+    });
+    childSchema.post('save', function(arg) {
+      calls.push(['post', arg]);
+    });
+    childSchema.post('save', function(err, doc, next) {
+      calls.push(['error', err]);
+      next(err);
+    });
+    const schema = new Schema({ child: childSchema });
+
+    const Test = db.model('Test', schema);
+    const doc = new Test({ child: { name: 'child' } });
+    await doc.child.save({ suppressWarning: true });
+    assert.deepStrictEqual(calls, [['post', 'skipped']]);
+  });
+
   it('skipMiddlewareFunction() in subdocument pre(deleteOne) does not skip parent save() (gh-16818)', async function() {
     const childSchema = new Schema({ name: String });
     childSchema.pre('deleteOne', { document: true, query: false }, function() {

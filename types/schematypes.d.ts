@@ -324,7 +324,7 @@ declare module 'mongoose' {
      * Get/set the function used to cast arbitrary values to this particular schematype instance.
      * Overrides `SchemaType.cast()`.
      */
-    castFunction(caster?: Function | false | string, message?: string): Function;
+    castFunction(caster?: Function | false | string, message?: string): Function | undefined;
 
     /** Sets a default value for this SchemaType. */
     default(val: any): any;

@@ -165,6 +165,9 @@ declare module 'mongoose' {
     /** Lets you set arbitrary options, for middlewares or plugins. */
     option(value: AggregateOptions): this;
 
+    /** Appends a new $out operator to this aggregate pipeline. */
+    out(arg: PipelineStage.Out['$out']): this;
+
     /** Appends new custom $sample operator to this aggregate pipeline. */
     sample(arg: PipelineStage.Sample['$sample']['size']): this;
 

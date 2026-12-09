@@ -742,6 +742,12 @@ declare module 'mongoose' {
     /** The name of the model */
     modelName: string;
 
+    /**
+     * Return the MongoDB namespace for this model as a string. The namespace is the database name,
+     * followed by '.', followed by the collection name.
+     */
+    namespace(): string;
+
     /** Populates document references. */
     populate(
       docs: Array<any>,

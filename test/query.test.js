@@ -1220,6 +1220,14 @@ describe('Query', function() {
         query.tailable(Object.create(Object.create(null)));
         assert.equal(query.options.tailable, true);
       });
+      it('does not copy `__proto__` from options onto query options', function() {
+        const query = new Query({});
+        query.tailable(JSON.parse('{ "__proto__": { "lean": true }, "awaitData": true }'));
+        assert.strictEqual(Object.getPrototypeOf(query.options), Object.prototype);
+        assert.strictEqual(query.options.lean, undefined);
+        assert.equal(query.options.awaitData, true);
+        assert.equal(query.options.tailable, true);
+      });
     });
 
     describe('comment', function() {
@@ -1364,6 +1372,15 @@ describe('Query', function() {
       q.setOptions({ populate: [{ path: 'path1' }, { path: 'path2' }] });
       assert.deepEqual(Object.keys(q._mongooseOptions.populate),
         ['path1', 'path2']);
+    });
+
+    it('ignores `__proto__` in options', function() {
+      const q = new Query();
+      q.setOptions(JSON.parse('{ "__proto__": { "schemaLevelProjections": false, "limit": 1 }, "skip": 2 }'));
+      assert.strictEqual(Object.getPrototypeOf(q.options), Object.prototype);
+      assert.strictEqual(q._mongooseOptions.schemaLevelProjections, undefined);
+      assert.strictEqual(q.options.limit, undefined);
+      assert.strictEqual(q.options.skip, 2);
     });
   });
 

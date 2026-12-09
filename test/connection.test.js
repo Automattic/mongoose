@@ -887,7 +887,7 @@ describe('connections:', function() {
       let doc = await Test2.findOne();
       assert.equal(doc, null);
 
-      db.removeDb(start.databases[1]);
+      assert.ok(db.removeDb(start.databases[1]) === db);
       assert.equal(db2.readyState, STATES.disconnected);
       assert.equal(db.readyState, STATES.connected);
       await assert.rejects(

@@ -263,21 +263,34 @@ describe('schema', function() {
       assert.equal(Test.path('str').validators.length, 3);
     });
 
-    it('enum(null) removes the enum validator like enum(false)', async function() {
+    it('enum: [null] allows only null rather than removing the enum (gh-16812)', async function() {
       const Test = new Schema({
-        state: { type: String, enum: ['a', 'b'] },
-        status: { type: Number, enum: [1, 2] }
+        state: { type: String, enum: [null] },
+        status: { type: Number, enum: [null] }
       });
 
-      Test.path('state').enum(null);
-      Test.path('status').enum(null);
+      assert.deepStrictEqual(Test.path('state').enumValues, [null]);
+      assert.deepStrictEqual(Test.path('status').enumValues, [null]);
+      await Test.path('state').doValidate(null);
+      await Test.path('status').doValidate(null);
+      await assert.rejects(Test.path('state').doValidate('zzz'), { kind: 'enum' });
+      await assert.rejects(Test.path('status').doValidate(42), { kind: 'enum' });
+    });
 
-      assert.deepStrictEqual(Test.path('state').enumValues, []);
-      assert.deepStrictEqual(Test.path('status').enumValues, []);
-      assert.equal(Test.path('state').validators.length, 0);
-      assert.equal(Test.path('status').validators.length, 0);
-      await Test.path('state').doValidate('zzz');
-      await Test.path('status').doValidate(42);
+    it('enum with null as the first value (gh-16812)', async function() {
+      const Test = new Schema({
+        state: { type: String, enum: [null, 'a', 'b'] },
+        status: { type: Number, enum: [null, 1, 2] }
+      });
+
+      assert.deepStrictEqual(Test.path('state').enumValues, [null, 'a', 'b']);
+      assert.deepStrictEqual(Test.path('status').enumValues, [null, 1, 2]);
+      await Test.path('state').doValidate(null);
+      await Test.path('state').doValidate('a');
+      await Test.path('status').doValidate(null);
+      await Test.path('status').doValidate(1);
+      await assert.rejects(Test.path('state').doValidate('zzz'), { kind: 'enum' });
+      await assert.rejects(Test.path('status').doValidate(42), { kind: 'enum' });
     });
 
     it('string regexp', async function() {

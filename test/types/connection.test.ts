@@ -75,6 +75,8 @@ expect(conn.useDb('test')).type.toBe<Connection>();
 expect(conn.useDb('test', {})).type.toBe<Connection>();
 expect(conn.useDb('test', { useCache: true })).type.toBe<Connection>();
 
+expect(conn.removeDb('test')).type.toBe<Connection>();
+
 expect(
   conn.listCollections().then(collections => collections.map(coll => coll.name))
 ).type.toBe<Promise<string[]>>();

@@ -887,7 +887,7 @@ describe('connections:', function() {
       let doc = await Test2.findOne();
       assert.equal(doc, null);
 
-      db.removeDb(start.databases[1]);
+      assert.ok(db.removeDb(start.databases[1]) === db);
       assert.equal(db2.readyState, STATES.disconnected);
       assert.equal(db.readyState, STATES.connected);
       await assert.rejects(
@@ -1459,6 +1459,24 @@ describe('connections:', function() {
         throw err;
       }
     });
+
+    it('re-runs init() on models with an alternate collection after reconnecting (gh-16796)', async function() {
+      const conn = await mongoose.createConnection(start.uri).asPromise();
+
+      conn.model('Test', new Schema({ name: { type: String, index: true } }));
+      const OtherTest = conn.model('Test', null, 'gh16796_other');
+      await OtherTest.init();
+      await conn.dropCollection('gh16796_other');
+
+      await conn.close();
+      await conn.openUri(start.uri);
+      await OtherTest.$init;
+
+      const indexes = await OtherTest.listIndexes();
+      assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'name_1']);
+      await conn.dropCollection('gh16796_other');
+      await conn.close();
+    });
   });
 
   describe('Connection#syncIndexes() (gh-10893) (gh-11039)', () => {
@@ -1514,7 +1532,7 @@ describe('connections:', function() {
       const officeSchema = new Schema({ name: String }, { autoIndex: false });
       const Office = connection.model('Office', officeSchema);
 
-      // ensure all colections exist
+      // ensure all collections exist
       // otherwise `listIndexes` randomly fails because a collection hasn't been created in the database yt.
       await Promise.all([
         Building.createCollection(),

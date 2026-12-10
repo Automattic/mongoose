@@ -3500,6 +3500,23 @@ describe('document', function() {
         ]);
       });
 
+      it('includeChildren option does not include Buffer byte indexes', function() {
+        const Test = db.model('Test', new mongoose.Schema({
+          data: Buffer,
+          attachments: [{ data: Buffer }]
+        }));
+
+        const doc = new Test({ data: Buffer.alloc(3), attachments: [{ data: Buffer.alloc(3) }] });
+
+        assert.deepEqual(doc.modifiedPaths({ includeChildren: true }), [
+          'data',
+          'attachments',
+          'attachments.0',
+          'attachments.0.data'
+        ]);
+        assert.deepEqual(doc.attachments[0].modifiedPaths({ includeChildren: true }), ['data']);
+      });
+
       it('1 level down nested paths get marked modified on initial set (gh-7313) (gh-6944)', function() {
         const testSchema = new Schema({
           name: {

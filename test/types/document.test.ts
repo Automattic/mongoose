@@ -9,7 +9,8 @@ import {
   HydratedSingleSubdocument,
   DefaultSchemaOptions,
   ObtainSchemaGeneric,
-  ResolveSchemaOptions
+  ResolveSchemaOptions,
+  SchemaTimestampsConfig
 } from 'mongoose';
 import { DeleteResult } from 'mongodb';
 import { autoTypedModel } from './models.test';
@@ -1021,4 +1022,24 @@ async function gh15900() {
 
   // id should be number, not string virtual
   expect(userWithId.id).type.toBe<number>();
+}
+
+async function dollarPrefixedAliases() {
+  const doc = new Test({ name: 'test' });
+
+  expect(doc.$init({ name: 'test' })).type.toBe<typeof doc>();
+  expect(doc.$isModified()).type.toBe<boolean>();
+  expect(doc.$isModified('name')).type.toBe<boolean>();
+  expect(doc.$isModified(['name'], { ignoreAtomics: true })).type.toBe<boolean>();
+  expect(doc.$populated('name')).type.toBe<any>();
+  expect(await doc.$validate()).type.toBe<void>();
+  expect(await doc.$validate('name')).type.toBe<void>();
+  expect(await doc.$validate({ pathsToSkip: ['name'] })).type.toBe<void>();
+}
+
+function dollarTimestamps() {
+  const doc = new Test({ name: 'test' });
+
+  expect(doc.$timestamps()).type.toBe<boolean | SchemaTimestampsConfig | undefined>();
+  expect(doc.$timestamps(false)).type.toBe<typeof doc>();
 }

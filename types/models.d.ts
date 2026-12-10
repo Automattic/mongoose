@@ -74,6 +74,7 @@ declare module 'mongoose' {
     PopulateOption,
     SessionOption {
     limit?: number;
+    // @deprecated, use includeResultMetadata instead
     rawResult?: boolean;
     ordered?: boolean;
     lean?: boolean;

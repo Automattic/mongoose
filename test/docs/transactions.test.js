@@ -791,6 +791,70 @@ describe('transactions', function() {
     assert.equal(doc.items.length, 3);
   });
 
+  it('transaction() restores changes from every save() of a document between retries (gh-16793)', async function() {
+    db.deleteModel(/Test/);
+    const Test = db.model('Test', Schema({ name: String, status: String, tags: [String] }));
+
+    await Test.createCollection();
+    await Test.deleteMany({});
+
+    const { _id } = await Test.create({ name: 'test', status: 'new', tags: ['a'] });
+    const doc = await Test.findById(_id);
+
+    let i = 0;
+    await db.transaction(async(session) => {
+      doc.name = 'test2';
+      doc.tags.addToSet('b');
+      await doc.save({ session });
+      doc.status = 'done';
+      doc.tags.addToSet('c');
+      await doc.save({ session });
+      if (++i < 3) {
+        throw new mongoose.mongo.MongoServerError({
+          errorLabels: ['TransientTransactionError']
+        });
+      }
+    });
+
+    assert.equal(i, 3);
+
+    const fromDb = await Test.findById(_id).lean();
+    assert.equal(fromDb.name, 'test2');
+    assert.equal(fromDb.status, 'done');
+    assert.deepStrictEqual(fromDb.tags, ['a', 'b', 'c']);
+  });
+
+  it('transaction() marks changes from every save() of a document as modified when the transaction is aborted (gh-16793)', async function() {
+    db.deleteModel(/Test/);
+    const Test = db.model('Test', Schema({ name: String, status: String, tags: [String] }));
+
+    await Test.createCollection();
+    await Test.deleteMany({});
+
+    const { _id } = await Test.create({ name: 'test', status: 'new', tags: ['a'] });
+    const doc = await Test.findById(_id);
+
+    const err = await db.transaction(async(session) => {
+      doc.name = 'test2';
+      doc.tags.push('b');
+      await doc.save({ session });
+      doc.status = 'done';
+      doc.tags.push('c');
+      await doc.save({ session });
+      throw new Error('Oops');
+    }).then(() => null, err => err);
+    assert.equal(err.message, 'Oops');
+
+    assert.ok(doc.$isModified('name'));
+    assert.ok(doc.$isModified('status'));
+    await doc.save();
+
+    const fromDb = await Test.findById(_id).lean();
+    assert.equal(fromDb.name, 'test2');
+    assert.equal(fromDb.status, 'done');
+    assert.deepStrictEqual(fromDb.tags, ['a', 'b', 'c']);
+  });
+
   it('doesnt apply schema write concern to transaction operations (gh-11382)', async function() {
     db.deleteModel(/Test/);
     const Test = db.model('Test', Schema({ status: String }, { writeConcern: { w: 'majority' } }));

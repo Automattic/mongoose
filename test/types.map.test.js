@@ -1987,7 +1987,8 @@ describe('Map', function() {
     assert.strictEqual(Object.getPrototypeOf(tags), null);
 
     const doc = new M({ tags });
-    assert.ifError(doc.validateSync());
+    let err = await doc.validate().then(() => null, err => err);
+    assert.ifError(err);
     assert.ok(doc.tags instanceof Map);
     assert.deepStrictEqual(doc.tags.get('a'), ['apple', 'avocado']);
     await doc.save();
@@ -1996,7 +1997,8 @@ describe('Map', function() {
     assert.deepStrictEqual(fromDb.tags, { a: ['apple', 'avocado'], b: ['banana'] });
 
     doc.tags = Object.assign(Object.create(null), { c: ['cherry'] });
-    assert.ifError(doc.validateSync());
+    err = await doc.validate().then(() => null, err => err);
+    assert.ifError(err);
     assert.deepStrictEqual(doc.tags.get('c'), ['cherry']);
   });
 

@@ -888,7 +888,7 @@ async function gh13142() {
 
     findOne<
       Projection extends ProjectionFields<Blog>,
-      Options extends QueryOptions<Blog>
+      Options extends QueryOptions
     >(
       filter: QueryFilter<mongoose.WithLevel1NestedPaths<Blog>>,
       projection: Projection,

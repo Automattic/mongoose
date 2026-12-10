@@ -37,14 +37,6 @@ declare module 'mongoose' {
     options: AggregateOptions;
 
     /**
-     * Sets an option on this aggregation. This function will be deprecated in a
-     * future release.
-     *
-     * @deprecated
-     */
-    addCursorFlag(flag: CursorFlag, value: boolean): this;
-
-    /**
      * Appends a new $addFields operator to this aggregate pipeline.
      * Requires MongoDB v3.4+ to work
      */

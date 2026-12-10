@@ -101,9 +101,9 @@ declare module 'mongoose' {
 
     /**
      * A string containing the current operation that Mongoose is executing
-     * on this document. Can be `null`, `'save'`, `'validate'`, or `'remove'`.
+     * on this document. Can be `null`, `'save'`, or `'validate'`.
      */
-    $op: 'save' | 'validate' | 'remove' | null;
+    $op: 'save' | 'validate' | null;
 
     /** Alias for `populated()`. */
     $populated(path: string): any;

@@ -5518,10 +5518,10 @@ describe('Query', function() {
     });
   });
 
-  describe('lean virtuals', function () {
-    it('applies top-level virtuals before query transforms', async function () {
+  describe('lean virtuals', function() {
+    it('applies top-level virtuals before query transforms', async function() {
       const schema = new Schema({ name: String });
-      schema.virtual('lower').get(function () {
+      schema.virtual('lower').get(function() {
         return this.name.toLowerCase();
       });
       const Model = db.model('Test', schema);
@@ -5541,9 +5541,9 @@ describe('Query', function() {
       assert.deepStrictEqual(docs, { JANE: 'jane', JOHN: 'john' });
     });
 
-    it('supports lean subdocument virtuals accessing their parent', async function () {
+    it('supports lean subdocument virtuals accessing their parent', async function() {
       const childSchema = new Schema({ firstName: String });
-      childSchema.virtual('fullName').get(function () {
+      childSchema.virtual('fullName').get(function() {
         const parent = this instanceof mongoose.Document ? this.parent() : mongoose.parent(this);
         return `${this.firstName} ${parent.lastName}`;
       });
@@ -5568,16 +5568,16 @@ describe('Query', function() {
       assert.strictEqual(doc.children[1], null);
     });
 
-    it('supports selecting a subset of lean virtuals', async function () {
+    it('supports selecting a subset of lean virtuals', async function() {
       const schema = new Schema({
         nested: {
           name: String
         }
       });
-      schema.virtual('topLevel').get(function () {
+      schema.virtual('topLevel').get(function() {
         return this.nested.name.toUpperCase();
       });
-      schema.virtual('nested.lower').get(function () {
+      schema.virtual('nested.lower').get(function() {
         return this.nested.name.toLowerCase();
       });
       const Model = db.model('Test', schema);
@@ -5590,7 +5590,7 @@ describe('Query', function() {
       assert.strictEqual(doc.nested.lower, 'bill');
     });
 
-    it('matches toObject() for unpopulated virtuals', async function () {
+    it('matches toObject() for unpopulated virtuals', async function() {
       const schema = new Schema({
         friendId: Schema.Types.ObjectId
       });

@@ -60,8 +60,8 @@ declare module 'mongoose' {
     : T extends number ? NumberSchemaDefinition
     : T extends boolean ? BooleanSchemaDefinition
     : T extends NativeDate ? DateSchemaDefinition
-    : T extends Map<any, any> ? SchemaDefinition<typeof Map>
-    : T extends Buffer ? SchemaDefinition<typeof Buffer>
+    : T extends Map<any, any> ? MapSchemaDefinition
+    : T extends Buffer ? BufferSchemaDefinition
     : T extends Types.ObjectId ? ObjectIdSchemaDefinition
     : T extends Types.ObjectId[] ?
       AnyArray<ObjectIdSchemaDefinition> | AnyArray<SchemaTypeOptions<ObjectId, EnforcedDocType, THydratedDocumentType>>
@@ -75,8 +75,6 @@ declare module 'mongoose' {
       AnyArray<NumberSchemaDefinition> | AnyArray<SchemaTypeOptions<number, EnforcedDocType, THydratedDocumentType>>
     : T extends boolean[] ?
       AnyArray<BooleanSchemaDefinition> | AnyArray<SchemaTypeOptions<boolean, EnforcedDocType, THydratedDocumentType>>
-    : T extends Function[] ?
-      AnyArray<Function | string> | AnyArray<SchemaTypeOptions<Unpacked<T>, EnforcedDocType, THydratedDocumentType>>
     : T | typeof SchemaType | Schema<any, any, any> | SchemaDefinition<T, EnforcedDocType, THydratedDocumentType> | Function | AnyArray<Function>;
 
     /** Defines a virtual with the given name that gets/sets this path. */

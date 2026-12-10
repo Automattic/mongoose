@@ -1448,6 +1448,12 @@ declare module 'mongoose' {
     modelName: string;
 
     /**
+     * Return the MongoDB namespace for this model as a string. The namespace is the database name,
+     * followed by '.', followed by the collection name.
+     */
+    namespace(): string;
+
+    /**
      * Update an existing [Atlas search index](https://www.mongodb.com/docs/atlas/atlas-search/create-index/).
      * This function only works when connected to MongoDB Atlas.
      */

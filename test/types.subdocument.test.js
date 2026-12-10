@@ -140,4 +140,32 @@ describe('types.subdocument', function() {
     const raw = await MyModel.collection.findOne({ _id: doc._id });
     assert.deepStrictEqual(raw.items, [{ taxRate: 19 }, {}]);
   });
+
+  it('does not call isDirectModified() for a new subdocument in a deep recursive schema (gh-16827)', function() {
+    const NodeSchema = new Schema({ name: String });
+    NodeSchema.add({ children: [NodeSchema] });
+    const TreeModel = db.model('Test4', new Schema({ children: [NodeSchema] }));
+
+    const depth = 12;
+    const createChildren = d => d === 0 ? [] : [{ name: 'level ' + d, children: createChildren(d - 1) }];
+    const doc = TreeModel.hydrate({ _id: new mongoose.Types.ObjectId(), children: createChildren(depth) });
+    const path = Array(depth).fill('children.0').join('.') + '.children';
+
+    const isDirectModified = mongoose.Document.prototype.isDirectModified;
+    let calls = 0;
+    mongoose.Document.prototype.isDirectModified = function() {
+      ++calls;
+      return isDirectModified.apply(this, arguments);
+    };
+    try {
+      doc.set(path, [{ name: 'new' }]);
+    } finally {
+      mongoose.Document.prototype.isDirectModified = isDirectModified;
+    }
+
+    assert.equal(doc.get(path)[0].name, 'new');
+    assert.ok(doc.isModified(path));
+    // Before the fix, this was 4124 calls: the count doubled with each level.
+    assert.ok(calls < 100, 'isDirectModified() was called ' + calls + ' times');
+  });
 });

@@ -1209,6 +1209,25 @@ describe('Query', function() {
         assert.equal(query.options.tailable, true);
         assert.equal(query.options.awaitData, true);
       });
+      it('supports passing the `awaitData` option in an object with a null prototype', function() {
+        const query = new Query({});
+        query.tailable(Object.assign(Object.create(null), { awaitData: true }));
+        assert.equal(query.options.tailable, true);
+        assert.equal(query.options.awaitData, true);
+      });
+      it('handles objects whose prototype has no constructor', function() {
+        const query = new Query({});
+        query.tailable(Object.create(Object.create(null)));
+        assert.equal(query.options.tailable, true);
+      });
+      it('does not copy `__proto__` from options onto query options', function() {
+        const query = new Query({});
+        query.tailable(JSON.parse('{ "__proto__": { "lean": true }, "awaitData": true }'));
+        assert.strictEqual(Object.getPrototypeOf(query.options), Object.prototype);
+        assert.strictEqual(query.options.lean, undefined);
+        assert.equal(query.options.awaitData, true);
+        assert.equal(query.options.tailable, true);
+      });
     });
 
     describe('comment', function() {
@@ -1353,6 +1372,15 @@ describe('Query', function() {
       q.setOptions({ populate: [{ path: 'path1' }, { path: 'path2' }] });
       assert.deepEqual(Object.keys(q._mongooseOptions.populate),
         ['path1', 'path2']);
+    });
+
+    it('ignores `__proto__` in options', function() {
+      const q = new Query();
+      q.setOptions(JSON.parse('{ "__proto__": { "schemaLevelProjections": false, "limit": 1 }, "skip": 2 }'));
+      assert.strictEqual(Object.getPrototypeOf(q.options), Object.prototype);
+      assert.strictEqual(q._mongooseOptions.schemaLevelProjections, undefined);
+      assert.strictEqual(q.options.limit, undefined);
+      assert.strictEqual(q.options.skip, 2);
     });
   });
 
@@ -2345,6 +2373,94 @@ describe('Query', function() {
 
     assert.equal(res.loadedAt, now);
     assert.strictEqual(called, 1);
+  });
+
+  it('runs transforms once for findOneAndUpdate, findOneAndReplace and findOneAndDelete (gh-16770)', async function() {
+    const Model = db.model('Test', new Schema({ name: String }));
+    const doc = await Model.create({ name: 'test' });
+
+    const calls = [];
+    const transform = res => {
+      calls.push(res);
+      return res;
+    };
+
+    let res = await Model.findOneAndUpdate({ _id: doc._id }, { name: 'updated' }, { returnDocument: 'after' }).transform(transform);
+    assert.strictEqual(calls.length, 1);
+    assert.ok(calls[0] instanceof Model);
+    assert.equal(res.name, 'updated');
+
+    res = await Model.findOneAndReplace({ _id: doc._id }, { name: 'replaced' }, { returnDocument: 'after' }).transform(transform);
+    assert.strictEqual(calls.length, 2);
+    assert.ok(calls[1] instanceof Model);
+    assert.equal(res.name, 'replaced');
+
+    res = await Model.findOneAndDelete({ _id: doc._id }).transform(transform);
+    assert.strictEqual(calls.length, 3);
+    assert.ok(calls[2] instanceof Model);
+    assert.equal(res.name, 'replaced');
+  });
+
+  describe('transform with findOneAndUpdate, findOneAndReplace and findOneAndDelete (gh-16770)', function() {
+    it('supports a transform that changes the result type', async function() {
+      // Arrange
+      const { User, user } = await createTestContext();
+      const userId = user._id.toString();
+
+      // Act
+      const usersById = await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }, { returnDocument: 'after' })
+        .transform(res => new Map([[res._id.toString(), res]]));
+
+      // Assert
+      assert.ok(usersById instanceof Map);
+      assert.deepStrictEqual([...usersById.keys()], [userId]);
+      assert.ok(usersById.get(userId) instanceof User);
+      assert.strictEqual(usersById.get(userId).name, 'Jane');
+    });
+
+    it('calls the transform once with the lean result', async function() {
+      // Arrange
+      const { User, user, transform, getTransformArgs } = await createTestContext();
+
+      // Act
+      await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }).lean().transform(transform);
+      await User.findOneAndReplace({ _id: user._id }, { name: 'Jack' }).lean().transform(transform);
+      await User.findOneAndDelete({ _id: user._id }).lean().transform(transform);
+
+      // Assert
+      const transformArgs = getTransformArgs();
+      assert.deepStrictEqual(transformArgs.map(res => res.name), ['John', 'Jane', 'Jack']);
+      assert.ok(transformArgs.every(res => !(res instanceof User)));
+    });
+
+    it('calls the transform once with the hydrated result if `includeResultMetadata` is set', async function() {
+      // Arrange
+      const { User, user, transform, getTransformArgs } = await createTestContext();
+      const options = { includeResultMetadata: true };
+
+      // Act
+      await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }, options).transform(transform);
+      await User.findOneAndReplace({ _id: user._id }, { name: 'Jack' }, options).transform(transform);
+      await User.findOneAndDelete({ _id: user._id }, options).transform(transform);
+
+      // Assert
+      const transformArgs = getTransformArgs();
+      assert.deepStrictEqual(transformArgs.map(res => res.value.name), ['John', 'Jane', 'Jack']);
+      assert.ok(transformArgs.every(res => res.value instanceof User));
+    });
+
+    async function createTestContext() {
+      const User = db.model('User', new Schema({ name: String }));
+      const user = await User.create({ name: 'John' });
+
+      const transformArgs = [];
+      const transform = res => {
+        transformArgs.push(res);
+        return res;
+      };
+
+      return { User, user, transform, getTransformArgs: () => transformArgs };
+    }
   });
 
   it('transform with for/await and cursor', async function() {
@@ -3881,6 +3997,27 @@ describe('Query', function() {
       name: 'test',
       user: { name: 'John Smith' }
     });
+  });
+
+  it('applies a lean transform to documents and subdocuments on find() with populate (gh-16798)', async function() {
+    const Test = db.model('Test', Schema({
+      name: String,
+      user: { type: mongoose.Types.ObjectId, ref: 'User' },
+      chapters: [Schema({ name: String })]
+    }));
+    const User = db.model('User', Schema({ name: String }));
+
+    const user = await User.create({ name: 'John Smith' });
+    await Test.create({ name: 'test', user, chapters: [{ name: 'Chapter 1' }] });
+
+    const transform = doc => {
+      doc.id = doc._id.toString();
+    };
+    const [doc] = await Test.find().populate('user').lean({ transform });
+
+    assert.strictEqual(doc.id, doc._id.toString());
+    assert.strictEqual(doc.chapters[0].id, doc.chapters[0]._id.toString());
+    assert.strictEqual(doc.user.id, user._id.toString());
   });
 
   it('skips applying default projections over slice projections (gh-11940)', async function() {

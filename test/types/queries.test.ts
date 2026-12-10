@@ -1412,3 +1412,7 @@ async function nestedProjectionOnArraysAndSubdocs() {
   expect(excludedDynamicPath).type.toHaveProperty('arr');
   expect(excludedDynamicPath).type.toHaveProperty('sub');
 }
+
+function queryIsPathSelectedInclusive() {
+  expect(Test.find().select('name').isPathSelectedInclusive('name')).type.toBe<boolean>();
+}

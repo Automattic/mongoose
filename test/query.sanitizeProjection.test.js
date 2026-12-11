@@ -53,6 +53,20 @@ describe('Query sanitizeProjection', function() {
     assert.strictEqual(Object.getPrototypeOf(q._fields), Object.prototype);
   });
 
+  it('ignores `prototype` and `constructor` keys in projections', async function() {
+    let q = User.findOne({}, JSON.parse('{"prototype":1}')).setOptions({ sanitizeProjection: true }).lean();
+    let doc = await q;
+    assert.deepStrictEqual(q._fields, { password: 0, resetToken: 0, 'profile.ssn': 0, recoveryCodes: 0 });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.password, undefined);
+
+    q = User.findOne().select(JSON.parse('{"constructor":1}')).setOptions({ sanitizeProjection: true }).lean();
+    doc = await q;
+    assert.deepStrictEqual(q._fields, { password: 0, resetToken: 0, 'profile.ssn': 0, recoveryCodes: 0 });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.password, undefined);
+  });
+
   it('does not let `$` expression objects exfiltrate select: false paths', async function() {
     const doc = await User.findOne().setOptions({ sanitizeProjection: true }).select({ name: { $concat: ['$password', '-', '$resetToken'] } }).lean();
 

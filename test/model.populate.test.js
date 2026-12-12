@@ -3618,6 +3618,39 @@ describe('model: populate:', function() {
 
     });
 
+    it('sanitizes populate match when the parent query sets sanitizeFilter (gh-16836)', async function() {
+      const User = db.model('User', new Schema({ name: String, role: String }));
+      const BlogPost = db.model('BlogPost', new Schema({
+        title: String,
+        author: { type: Schema.Types.ObjectId, ref: 'User' }
+      }));
+      const admin = await User.create({ name: 'admin', role: 'admin' });
+      await BlogPost.create({ title: 'post', author: admin._id });
+
+      const role = { $ne: 'user' };
+      // Same as `BlogPost.findOne({ role }).setOptions({ sanitizeFilter: true })`: `$ne` is wrapped in `$eq`
+      await assert.rejects(
+        BlogPost.findOne().
+          setOptions({ sanitizeFilter: true }).
+          populate({ path: 'author', match: { role } }),
+        /Cast to string failed/
+      );
+
+      let post = await BlogPost.findOne().
+        setOptions({ sanitizeFilter: true }).
+        populate({ path: 'author', match: { role: 'admin' } });
+      assert.equal(post.author.name, 'admin');
+
+      // Explicit populate options still win over the inherited setting
+      post = await BlogPost.findOne().
+        setOptions({ sanitizeFilter: true }).
+        populate({ path: 'author', match: { role }, options: { sanitizeFilter: false } });
+      assert.equal(post.author.name, 'admin');
+
+      post = await BlogPost.findOne().populate({ path: 'author', match: { role } });
+      assert.equal(post.author.name, 'admin');
+    });
+
     describe('inherited read preference and read concern (gh-15553)', function() {
       it('does not inherit schema-level read preference and read concern in nested populate', async function() {
         const Publisher = db.model('Publisher', new Schema({ name: String }));

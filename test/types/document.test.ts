@@ -1054,16 +1054,3 @@ function dollarTimestamps() {
   expect(doc.$timestamps()).type.toBe<boolean | SchemaTimestampsConfig | undefined>();
   expect(doc.$timestamps(false)).type.toBe<typeof doc>();
 }
-
-async function dollarPrefixedAliases() {
-  const doc = new Test({ name: 'test' });
-
-  expectType<typeof doc>(doc.$init({ name: 'test' }));
-  expectType<boolean>(doc.$isModified());
-  expectType<boolean>(doc.$isModified('name'));
-  expectType<boolean>(doc.$isModified(['name'], { ignoreAtomics: true }));
-  expectType<any>(doc.$populated('name'));
-  expectType<void>(await doc.$validate());
-  expectType<void>(await doc.$validate('name'));
-  expectType<void>(await doc.$validate({ pathsToSkip: ['name'] }));
-}

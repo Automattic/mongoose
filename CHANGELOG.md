@@ -1,3 +1,8 @@
+6.13.15 / 2026-12-14
+====================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just `__proto__`
+
 6.13.14 / 2026-12-08
 ====================
  * fix: avoid special properties in aggregate and query setOptions logic

@@ -1,3 +1,8 @@
+9.13.5 / 2026-12-14
+===================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just __proto__
+
 9.13.4 / 2026-12-09
 ===================
  * fix(schema): treat enum(null) as adding null to enum values for backwards compatibility #16820 #16812

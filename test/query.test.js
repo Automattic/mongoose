@@ -3670,6 +3670,23 @@ describe('Query', function() {
     assert.strictEqual(doc.password, undefined);
   });
 
+  it('sanitizeProjection ignores `prototype` and `constructor` keys in projections', async function() {
+    const Test = db.model('Test', Schema({ name: String, password: { type: String, select: false } }));
+    await Test.create({ name: 'test', password: 'secret' });
+
+    let q = Test.findOne({}, JSON.parse('{"prototype":1}')).setOptions({ sanitizeProjection: true });
+    let doc = await q;
+    assert.deepStrictEqual(q._fields, { password: 0 });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.password, undefined);
+
+    q = Test.findOne().select(JSON.parse('{"constructor":1}')).setOptions({ sanitizeProjection: true });
+    doc = await q;
+    assert.deepStrictEqual(q._fields, { password: 0 });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.password, undefined);
+  });
+
   it('sanitizeFilter option (gh-3944)', function() {
     const MySchema = Schema({ username: String, pwd: String });
     const Test = db.model('Test', MySchema);

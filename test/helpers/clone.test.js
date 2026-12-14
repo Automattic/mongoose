@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const vm = require('vm');
 
 require('../common'); // required for side-effect setup (so that the default driver is set-up)
 const clone = require('../../lib/helpers/clone');
@@ -156,6 +157,31 @@ describe('clone', () => {
         assert.deepStrictEqual(base, cloned);
         assert.ok(base.lastIndex === cloned.lastIndex);
       });
+    });
+
+    it('does not convert plain objects with a spoofed constructor name into RegExps or Dates', () => {
+      const regexpLike = JSON.parse('{"constructor":{"name":"RegExp"},"source":".*","flags":"i"}');
+      const dateLike = JSON.parse('{"constructor":{"name":"Date"}}');
+
+      const clonedRegExpLike = clone(regexpLike);
+      const clonedDateLike = clone(dateLike);
+
+      assert.ok(!(clonedRegExpLike instanceof RegExp));
+      assert.deepStrictEqual(clonedRegExpLike, regexpLike);
+      assert.ok(!(clonedDateLike instanceof Date));
+      assert.deepStrictEqual(clonedDateLike, dateLike);
+    });
+
+    it('clones Dates and RegExps from other realms', () => {
+      const obj = vm.runInNewContext('({ date: new Date(0), regexp: /abc/gi })');
+
+      const cloned = clone(obj);
+
+      assert.ok(cloned.date instanceof Date);
+      assert.equal(cloned.date.getTime(), 0);
+      assert.ok(cloned.regexp instanceof RegExp);
+      assert.equal(cloned.regexp.source, 'abc');
+      assert.equal(cloned.regexp.flags, 'gi');
     });
   });
 

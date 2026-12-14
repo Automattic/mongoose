@@ -1,7 +1,10 @@
-7.8.16 / 2026-12-14
+7.8.17 / 2026-12-14
 ===================
  * fix: do not convert plain objects with spoofed RegExp constructor name
  * fix(query): strip all special properties from projection not just `__proto__`
+
+7.8.16 / 2026-12-14
+===================
 
 7.8.15 / 2026-12-08
 ===================

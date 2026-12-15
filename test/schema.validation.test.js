@@ -89,6 +89,20 @@ describe('schema', function() {
       done();
     });
 
+    it('supports validator objects that are class instances', async function() {
+      class MyValidator {
+        constructor() {
+          this.validator = v => v !== 'invalid';
+          this.message = 'custom message';
+        }
+      }
+      const schema = new Schema({ name: { type: String, validate: new MyValidator() } });
+      const Test = mongoose.model('ClassInstanceValidator', schema);
+
+      const err = await new Test({ name: 'invalid' }).validate().then(() => null, err => err);
+      assert.equal(err.errors.name.message, 'custom message');
+    });
+
     it('string enum', async function() {
       const Test = new Schema({
         complex: { type: String, enum: ['a', 'b', undefined, 'c', null] },

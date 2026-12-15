@@ -1237,6 +1237,17 @@ describe('Query', function() {
         assert.equal(query.options.tailable, true);
         assert.equal(query.options.awaitData, true);
       });
+      it('supports passing options as a class instance', function() {
+        class TailableOptions {
+          constructor() {
+            this.awaitData = true;
+          }
+        }
+        const query = new Query({});
+        query.tailable(new TailableOptions());
+        assert.equal(query.options.tailable, true);
+        assert.equal(query.options.awaitData, true);
+      });
       it('handles objects whose prototype has no constructor', function() {
         const query = new Query({});
         query.tailable(Object.create(Object.create(null)));

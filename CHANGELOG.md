@@ -1,3 +1,26 @@
+8.24.14 / 2026-12-14
+====================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just `__proto__`
+
+9.13.5 / 2026-12-14
+===================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just __proto__
+
+9.13.4 / 2026-12-09
+===================
+ * fix(schema): treat enum(null) as adding null to enum values for backwards compatibility #16820 #16812
+ * fix(document): skip save() if skipMiddlewareFunction is thrown from pre('save') and avoid skipMiddlewareFunction in pre('validate') skipping save #16821 #16819 #16818
+ * fix(validation): handle pending validators after a synchronous failure #16809 #16808 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * types: add Document.prototype.$timestamps() and Connection.prototype.removeDb() #16822 [vansharora21](https://github.com/vansharora21)
+ * types: add missing Model.namespace(), Aggregate#out(), Query#isPathSelectedInclusive(), SchemaType#castFunction() and #doValidate() #16823 [vansharora21](https://github.com/vansharora21)
+
+8.24.13 / 2026-12-08
+====================
+ * fix: avoid special properties in aggregate and query setOptions logic
+ * types(document): add missing typings for $init(), $isModified(), $populated() and $validate() #16791 [akashdeep62992-star](https://github.com/akashdeep62992-star)
+
 9.13.3 / 2026-12-08
 ===================
  * perf(document): skip $isModified() when setting nested paths without a prior value #16790 #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)

@@ -88,6 +88,34 @@ describe('setDefaultsOnInsert', function() {
     assert.equal(update.$setOnInsert['time.resolved'], 42);
   });
 
+  it('sets a sibling default when the filter uses a dotted path', function() {
+    const schema = new Schema({
+      inventory: {
+        sku: { type: String, default: 'unknown' },
+        available: { type: Number, default: 0 }
+      }
+    });
+
+    const filter = { 'inventory.sku': 'ABC' };
+    const update = setDefaultsOnInsert(filter, schema, {}, { upsert: true });
+
+    assert.deepStrictEqual(update.$setOnInsert, { 'inventory.available': 0 });
+  });
+
+  it('skips nested defaults when the filter sets the entire parent', function() {
+    const schema = new Schema({
+      inventory: {
+        sku: String,
+        available: { type: Number, default: 0 }
+      }
+    });
+
+    const filter = { inventory: { sku: 'ABC' } };
+    const update = setDefaultsOnInsert(filter, schema, {}, { upsert: true });
+
+    assert.ok(!update.$setOnInsert);
+  });
+
   it('does not crash if default function uses `this`', function() {
     const schema = new Schema({
       referralConversion: {

@@ -14,6 +14,7 @@ module.exports.mongoose = mongoose;
 // Re-export for ESM support
 module.exports.cast = mongoose.cast;
 module.exports.STATES = mongoose.STATES;
+module.exports.ConnectionStates = mongoose.ConnectionStates;
 module.exports.setDriver = mongoose.setDriver;
 module.exports.set = mongoose.set;
 module.exports.get = mongoose.get;
@@ -57,6 +58,10 @@ module.exports.sanitizeFilter = mongoose.sanitizeFilter;
 module.exports.trusted = mongoose.trusted;
 module.exports.skipMiddlewareFunction = mongoose.skipMiddlewareFunction;
 module.exports.overwriteMiddlewareResult = mongoose.overwriteMiddlewareResult;
+module.exports.overwriteMiddlewareArguments = mongoose.overwriteMiddlewareArguments;
+module.exports.omitUndefined = mongoose.omitUndefined;
+module.exports.BaseCollection = mongoose.BaseCollection;
+module.exports.BaseConnection = mongoose.BaseConnection;
 
 // The following properties are not exported using ESM because `setDriver()` can mutate these
 // module.exports.connection = mongoose.connection;

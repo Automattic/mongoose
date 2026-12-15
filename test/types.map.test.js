@@ -381,6 +381,32 @@ describe('Map', function() {
       assert.equal(populated.apiKeys.get('twitter').key, 'key');
     });
 
+    it('populate entire map on POJO with a null prototype', async function() {
+      const UserSchema = new mongoose.Schema({
+        apiKeys: {
+          type: Map,
+          of: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Test'
+          }
+        }
+      });
+
+      const KeySchema = new mongoose.Schema({ key: String });
+
+      const User = db.model('User', UserSchema);
+      const Key = db.model('Test', KeySchema);
+
+      const key = await Key.create({ key: 'abc123' });
+
+      const populated = await User.populate(
+        { apiKeys: Object.assign(Object.create(null), { github: key._id }) },
+        'apiKeys'
+      );
+
+      assert.equal(populated.apiKeys.get('github').key, 'abc123');
+    });
+
     it('populate entire map in doc', async function() {
       const UserSchema = new mongoose.Schema({
         apiKeys: {
@@ -1948,6 +1974,30 @@ describe('Map', function() {
 
     const fromDb = await M.findById(doc._id).lean();
     assert.deepStrictEqual(fromDb.nested, { other: 2, counts: { a: 1 }, tags: { b: ['x'] } });
+  });
+
+  it('casts objects with a null prototype', async function() {
+    const schema = new Schema({
+      tags: { type: Map, of: [String] }
+    });
+    const M = db.model('Test', schema);
+
+    // `querystring.parse()` and `Object.groupBy()` return objects with a null prototype
+    const tags = require('querystring').parse('a=apple&a=avocado&b=banana');
+    assert.strictEqual(Object.getPrototypeOf(tags), null);
+
+    const doc = new M({ tags });
+    assert.ifError(doc.validateSync());
+    assert.ok(doc.tags instanceof Map);
+    assert.deepStrictEqual(doc.tags.get('a'), ['apple', 'avocado']);
+    await doc.save();
+
+    const fromDb = await M.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.tags, { a: ['apple', 'avocado'], b: ['banana'] });
+
+    doc.tags = Object.assign(Object.create(null), { c: ['cherry'] });
+    assert.ifError(doc.validateSync());
+    assert.deepStrictEqual(doc.tags.get('c'), ['cherry']);
   });
 
   describe('nested map subdocuments loaded via init() (gh-15957) (gh-15969)', function() {

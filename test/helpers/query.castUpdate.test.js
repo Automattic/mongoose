@@ -5,6 +5,14 @@ const assert = require('assert');
 const castUpdate = require('../../lib/helpers/query/castUpdate');
 
 describe('castUpdate', function() {
+  it('casts nested paths set to objects with a null prototype', function() {
+    const schema = new Schema({ nested: { num: Number } });
+    const obj = { $set: { nested: Object.assign(Object.create(null), { num: '42', notInSchema: 1 }) } };
+
+    const res = castUpdate(schema, obj);
+    assert.deepStrictEqual(res, { $set: { nested: Object.assign(Object.create(null), { num: 42 }) } });
+  });
+
   it('avoids adding `$each` if `$addToSet` on mixed array (gh-11284)', function() {
     const schema = new Schema({ test: [] });
     const obj = { $addToSet: { test: [1, 2, 3] } };
@@ -162,5 +170,14 @@ describe('castUpdate', function() {
         error.errors.otherItems?.message ===
           '"also not a number" is not a valid count for model PullModel'
     );
+  });
+
+  it('casts a nested primitive array element with arrayFilters after the parent path is cached (gh-16756)', function() {
+    const elementSchema = new Schema({ grid: [[Number]] });
+    const schema = new Schema({ outer: [new Schema({ elements: [elementSchema] })] });
+    schema.path('outer.0.elements.0.grid');
+
+    const res = castUpdate(schema, { $set: { 'outer.$[o].elements.$[e].grid.1.1': '3' } });
+    assert.deepStrictEqual(res, { $set: { 'outer.$[o].elements.$[e].grid.1.1': 3 } });
   });
 });

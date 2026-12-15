@@ -911,7 +911,8 @@ declare module 'mongoose' {
 
   export type ProjectionType<T> = (InclusionProjection<T> & AnyObject)
     | (ExclusionProjection<T> & AnyObject)
-    | string;
+    | string
+    | readonly string[];
   export type SortValues = SortOrder;
 
   export type SortOrder = -1 | 1 | 'asc' | 'ascending' | 'desc' | 'descending';

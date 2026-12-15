@@ -125,6 +125,15 @@ describe('model', function() {
       assert.ok(!doc.prop);
     });
 
+    it('supports `_id: 1` in an exclusive projection', function() {
+      db.deleteModel(/Test2/);
+      const Model = db.model('Test2', new Schema({ name: String, age: Number }));
+      const _id = new DocumentObjectId();
+
+      const doc = Model.hydrate({ _id, name: 'test', age: 42 }, { age: 0, _id: 1 });
+      assert.deepStrictEqual(doc.toObject(), { _id, name: 'test' });
+    });
+
     it('works correctly with model discriminators', function() {
       const hydrated = B.hydrate({ _id: '541085faedb2f28965d0e8e8', title: 'chair', type: 'C' });
 

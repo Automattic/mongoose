@@ -708,6 +708,20 @@ describe('document', function() {
   });
 
   describe('toObject', function() {
+    it('supports passing options as a class instance', function() {
+      class ToObjectOptions {
+        constructor() {
+          this.virtuals = true;
+        }
+      }
+      const schema = new Schema({ name: String });
+      schema.virtual('upper').get(function() { return this.name.toUpperCase(); });
+      const Test = db.model('Test', schema);
+
+      const obj = new Test({ name: 'test' }).toObject(new ToObjectOptions());
+      assert.strictEqual(obj.upper, 'TEST');
+    });
+
     it('does not apply toObject functions of subdocuments to root document', async function() {
       const subdocSchema = new Schema({
         test: String,
@@ -3497,6 +3511,23 @@ describe('document', function() {
           'members.0',
           'members.0.name'
         ]);
+      });
+
+      it('includeChildren option does not include Buffer byte indexes', function() {
+        const Test = db.model('Test', new mongoose.Schema({
+          data: Buffer,
+          attachments: [{ data: Buffer }]
+        }));
+
+        const doc = new Test({ data: Buffer.alloc(3), attachments: [{ data: Buffer.alloc(3) }] });
+
+        assert.deepEqual(doc.modifiedPaths({ includeChildren: true }), [
+          'data',
+          'attachments',
+          'attachments.0',
+          'attachments.0.data'
+        ]);
+        assert.deepEqual(doc.attachments[0].modifiedPaths({ includeChildren: true }), ['data']);
       });
 
       it('1 level down nested paths get marked modified on initial set (gh-7313) (gh-6944)', function() {
@@ -13231,6 +13262,61 @@ describe('document', function() {
     const doc = Test.hydrate({ mixed: { $__: 1, foo: { a: 1 } } });
     doc.set('mixed.foo.b', 2);
     assert.deepStrictEqual(doc.toObject().mixed, { $__: 1, foo: { a: 1, b: 2 } });
+  });
+
+  it('sets dotted paths 3+ levels deep underneath a single nested subdocument (gh-16690)', async function() {
+    const settingsSchema = new Schema({
+      plan: String,
+      byoc: { telegram: { bot_token: String } }
+    }, { _id: false });
+    const Test = db.model('Test', new Schema({
+      settings: { type: settingsSchema, default: () => ({ plan: 'free', byoc: {} }) },
+      items: [settingsSchema]
+    }));
+
+    const doc = new Test({});
+    doc.set('settings.byoc.telegram.bot_token', 'new');
+    assert.strictEqual(doc.settings.byoc.telegram.bot_token, 'new');
+    assert.deepStrictEqual(doc.toObject().settings, { plan: 'free', byoc: { telegram: { bot_token: 'new' } } });
+
+    doc.set('items', [{ plan: 'free' }]);
+    doc.set('items.0.byoc.telegram.bot_token', 'item');
+    assert.strictEqual(doc.items[0].byoc.telegram.bot_token, 'item');
+
+    await doc.save();
+    const { _id } = doc;
+    const fromDb = await Test.findById(_id);
+    fromDb.set('settings.byoc.telegram.bot_token', 'updated');
+    assert.ok(fromDb.isModified('settings.byoc.telegram.bot_token'));
+    await fromDb.save();
+
+    const stored = await Test.findById(_id).lean();
+    assert.strictEqual(stored.settings.byoc.telegram.bot_token, 'updated');
+    assert.strictEqual(stored.items[0].byoc.telegram.bot_token, 'item');
+
+    // Inherited properties underneath nested paths are still skipped
+    fromDb.set('settings.byoc.toObject.polluted', 'yes');
+    fromDb.set('settings.byoc.$__schema.polluted', 'yes');
+    assert.strictEqual(mongoose.Document.prototype.toObject.polluted, undefined);
+    assert.strictEqual(settingsSchema.polluted, undefined);
+  });
+
+  it('sets dotted paths through a document array element into nested paths (gh-16698)', function() {
+    const itemSchema = new Schema({ name: String, a: { b: { c: { d: Number } } } });
+    const Test = db.model('Test', new Schema({ items: [itemSchema] }));
+    const hydrated = () => Test.hydrate({
+      _id: new mongoose.Types.ObjectId(),
+      items: [{ _id: new mongoose.Types.ObjectId(), name: 'x', a: { b: { c: { d: 1 } } } }]
+    });
+
+    const leaf = hydrated();
+    leaf.set('items.0.a.b.c.d', 2);
+    assert.ok(leaf.isModified('items.0.a.b.c.d'));
+    assert.deepStrictEqual(leaf.toObject().items[0].a, { b: { c: { d: 2 } } });
+
+    const nested = hydrated();
+    nested.set('items.0.a.b.c', { d: 2 });
+    assert.deepStrictEqual(nested.toObject().items[0].a, { b: { c: { d: 2 } } });
   });
 
   it('sets dotted paths 3+ levels deep underneath a single nested subdocument (gh-16690)', async function() {

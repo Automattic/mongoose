@@ -8,7 +8,6 @@ Each of these functions returns a [mongoose `Query` object](api/query.html#Query
 * [`Model.find()`](api.html#model_Model-find)
 * [`Model.findById()`](api.html#model_Model-findById)
 * [`Model.findByIdAndDelete()`](api.html#model_Model-findByIdAndDelete)
-* [`Model.findByIdAndRemove()`](api.html#model_Model-findByIdAndRemove)
 * [`Model.findByIdAndUpdate()`](api.html#model_Model-findByIdAndUpdate)
 * [`Model.findOne()`](api.html#model_Model-findOne)
 * [`Model.findOneAndDelete()`](api.html#model_Model-findOneAndDelete)

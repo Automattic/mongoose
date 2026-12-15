@@ -615,6 +615,9 @@ declare module 'mongoose' {
     /** Declares an intersects query for `geometry()`. */
     intersects(arg?: any): this;
 
+    /** Returns true if `path` is selected by an inclusive projection on this query. */
+    isPathSelectedInclusive(path: string): boolean;
+
     /** Requests acknowledgement that this operation has been persisted to MongoDB's on-disk journal. */
     j(val: boolean | null): this;
 

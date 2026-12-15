@@ -248,6 +248,12 @@ declare module 'mongoose' {
      */
     readonly readyState: ConnectionStates;
 
+    /**
+     * Removes the database connection with the given name created with `useDb()`.
+     * Throws an error if the database connection was not found.
+     */
+    removeDb(name: string): this;
+
     /** Sets the value of the option `key`. */
     set(key: string, value: any): any;
 

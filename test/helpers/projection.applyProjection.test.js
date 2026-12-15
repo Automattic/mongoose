@@ -30,8 +30,8 @@ describe('applyProjection', function() {
     assert.deepEqual(applyProjection(obj, { str: 1, _id: 0 }), { str: 'test' });
     assert.deepEqual(applyProjection(obj, { _id: 1 }), { _id: 12 });
     assert.deepEqual(applyProjection(obj, { str: 0, _id: 0 }), { nested: { _id: 42, str2: 'test2' } });
-  });  
-  
+  });
+
   it('handles `_id: 1` in exclusive projections', function() {
     const obj = { _id: 12, str: 'test', nested: { str2: 'test2', num3: 42 } };
 

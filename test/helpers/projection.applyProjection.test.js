@@ -22,6 +22,13 @@ describe('applyProjection', function() {
     assert.deepEqual(applyProjection(obj, { nested: { num3: 0 } }), { str: 'test', nested: { str2: 'test2' } });
   });
 
+  it('handles `_id: 1` in exclusive projections', function() {
+    const obj = { _id: 12, str: 'test', nested: { str2: 'test2', num3: 42 } };
+
+    assert.deepEqual(applyProjection(obj, { str: 0, _id: 1 }), { _id: 12, nested: { str2: 'test2', num3: 42 } });
+    assert.deepEqual(applyProjection(obj, { _id: 1, 'nested.num3': 0 }), { _id: 12, str: 'test', nested: { str2: 'test2' } });
+  });
+
   it('handles projections underneath arrays (gh-14680)', function() {
     const obj = {
       _id: 12,

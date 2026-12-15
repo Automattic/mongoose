@@ -11499,6 +11499,23 @@ describe('model: populate:', function() {
     );
   });
 
+  it('populates with `_id: 1` in an exclusive projection', async function() {
+    const Test2 = db.model('Test2', Schema({ name: String }));
+    const Test = db.model('Test', Schema({ name: String, secret: String, ref: { type: 'ObjectId', ref: 'Test2' } }));
+
+    const { _id } = await Test2.create({ name: 'foo' });
+    const test = await Test.create({ name: 'test', secret: 'bar', ref: _id });
+
+    const query = Test.findById(test._id).select({ secret: 0, _id: 1 }).populate('ref');
+    const doc = await query;
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.secret, undefined);
+    assert.strictEqual(doc.ref.name, 'foo');
+
+    assert.strictEqual(query.selectedInclusively(), false);
+    assert.strictEqual(query.selectedExclusively(), true);
+  });
+
   it('calls setter on virtual populated path with populated doc (gh-14285)', async function() {
     const userSchema = new Schema({
       email: String,

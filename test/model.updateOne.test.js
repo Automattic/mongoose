@@ -676,6 +676,35 @@ describe('model: updateOne:', function() {
       assert.equal(doc.slug, 'foo');
     });
 
+    it('setDefaultsOnInsert does not overwrite equality filter values under $eq, $in, $and, $or, or $_internalSchemaXor', async function() {
+      const schema = new Schema({
+        inventory: {
+          sku: { type: String, default: 'unknown' },
+          available: { type: Number, default: 0 }
+        },
+        status: { type: String, default: 'draft' },
+        category: { type: String, default: 'misc' },
+        brand: { type: String, default: 'generic' }
+      });
+      const Test = db.model('Test', schema);
+
+      await Test.updateOne(
+        {
+          $and: [{ 'inventory.sku': { $eq: 'ABC' } }, { status: { $in: ['active'] } }],
+          $or: [{ category: 'toys' }],
+          $_internalSchemaXor: [{ brand: 'acme' }]
+        },
+        {},
+        { upsert: true }
+      );
+
+      const doc = await Test.findOne().lean();
+      assert.deepStrictEqual(doc.inventory, { sku: 'ABC', available: 0 });
+      assert.strictEqual(doc.status, 'active');
+      assert.strictEqual(doc.category, 'toys');
+      assert.strictEqual(doc.brand, 'acme');
+    });
+
     it('avoids nested paths if setting parent path (gh-4911)', function(done) {
       const EmbeddedSchema = mongoose.Schema({
         embeddedField: String

@@ -65,6 +65,16 @@ describe('isPathExcluded', function() {
     assert.equal(isPathExcluded({ 'meta.other': 1 }, 'meta.kind'), true);
     assert.equal(isPathExcluded({ 'items.$': 1 }, 'items.kind'), false);
     assert.equal(isPathExcluded({ items: { $elemMatch: { kind: 'a' } } }, 'items.kind'), false);
+    assert.equal(isPathExcluded({ meta: { kind: 1 } }, 'meta.kind'), false);
+  });
+
+  it('treats literal values in inclusive projections as excluding the stored value', function() {
+    assert.equal(isPathExcluded({ text: 1, city: null }, 'city'), true);
+    assert.equal(isPathExcluded({ text: 1, city: 'foobar' }, 'city'), true);
+  });
+
+  it('ignores inherited keys in inclusive projections', function() {
+    assert.equal(isPathExcluded({ text: 1 }, 'constructor'), true);
   });
 
   it('ignores projections that do not define inclusion or exclusion', function() {

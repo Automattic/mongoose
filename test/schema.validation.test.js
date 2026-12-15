@@ -89,6 +89,20 @@ describe('schema', function() {
       done();
     });
 
+    it('supports validator objects that are class instances', async function() {
+      class MyValidator {
+        constructor() {
+          this.validator = v => v !== 'invalid';
+          this.message = 'custom message';
+        }
+      }
+      const schema = new Schema({ name: { type: String, validate: new MyValidator() } });
+      const Test = mongoose.model('ClassInstanceValidator', schema);
+
+      const err = await new Test({ name: 'invalid' }).validate().then(() => null, err => err);
+      assert.equal(err.errors.name.message, 'custom message');
+    });
+
     it('string enum', async function() {
       const Test = new Schema({
         complex: { type: String, enum: ['a', 'b', undefined, 'c', null] },
@@ -261,6 +275,26 @@ describe('schema', function() {
       assert.equal(Test.path('num').validators.length, 3);
       assert.equal(Test.path('date').validators.length, 2);
       assert.equal(Test.path('str').validators.length, 3);
+    });
+
+    it('allowNull(true) removes the allowNull validator of a cloned array or subdocument path', async function() {
+      const subSchema = new Schema({ name: String });
+      const Test = new Schema({
+        tags: { type: [String], allowNull: false },
+        docs: { type: [subSchema], allowNull: false },
+        nested: { type: subSchema, allowNull: false }
+      });
+
+      const Clone = Test.clone();
+
+      for (const path of ['tags', 'docs', 'nested']) {
+        Clone.path(path).allowNull(true);
+
+        const allowNullValidators = Clone.path(path).validators.filter(v => v.type === 'allowNull');
+        assert.equal(allowNullValidators.length, 0, path);
+        await Clone.path(path).doValidate(null);
+        await assert.rejects(Test.path(path).doValidate(null), ValidatorError);
+      }
     });
 
     it('enum: [null] allows only null rather than removing the enum (gh-16812)', async function() {

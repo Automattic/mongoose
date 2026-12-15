@@ -118,6 +118,28 @@ describe('Query', function() {
       }).select({ b: 1, d: 0, 'c.child': 1, parent1: 1, 'parent2.child1': 1 });
       assert.deepEqual(query._fields, { a: 0, c: 0, d: 0, 'parent2.child2': 0 });
     });
+
+    it('does not save defaults for paths excluded by a $elemMatch projection', async function() {
+      const orderSchema = new Schema({
+        status: { type: String, default: 'pending' },
+        items: [{ sku: String, shipped: Boolean }]
+      });
+      const Order = db.model('Order', orderSchema);
+      const { _id } = await Order.create({
+        status: 'paid',
+        items: [{ sku: 'A0', shipped: true }, { sku: 'A1', shipped: false }]
+      });
+
+      const order = await Order.findById(_id).select({ items: { $elemMatch: { shipped: false } } });
+      assert.strictEqual(order.items[0].sku, 'A1');
+      order.items[0].shipped = true;
+      await order.save();
+
+      const fromDb = await Order.findById(_id).lean();
+      assert.strictEqual(fromDb.status, 'paid');
+      assert.strictEqual(fromDb.items[0].shipped, true);
+      assert.strictEqual(fromDb.items[1].shipped, true);
+    });
   });
 
   describe('projection() (gh-7384)', function() {
@@ -1212,6 +1234,17 @@ describe('Query', function() {
       it('supports passing the `awaitData` option in an object with a null prototype', function() {
         const query = new Query({});
         query.tailable(Object.assign(Object.create(null), { awaitData: true }));
+        assert.equal(query.options.tailable, true);
+        assert.equal(query.options.awaitData, true);
+      });
+      it('supports passing options as a class instance', function() {
+        class TailableOptions {
+          constructor() {
+            this.awaitData = true;
+          }
+        }
+        const query = new Query({});
+        query.tailable(new TailableOptions());
         assert.equal(query.options.tailable, true);
         assert.equal(query.options.awaitData, true);
       });

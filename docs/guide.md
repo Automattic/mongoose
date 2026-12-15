@@ -742,13 +742,14 @@ schema, you may disable it by passing this option at schema construction time.
 const schema = new Schema({ name: String });
 const Page = mongoose.model('Page', schema);
 const p = new Page({ name: 'mongodb.org' });
-console.log(p.id); // '50341373e894ad16347efe01'
+console.log(p.id === p._id.toString()); // true
 
 // disabled id
-const schema = new Schema({ name: String }, { id: false });
-const Page = mongoose.model('Page', schema);
-const p = new Page({ name: 'mongodb.org' });
-console.log(p.id); // undefined
+const noIdSchema = new Schema({ name: String }, { id: false });
+const PageWithoutId = mongoose.model('PageWithoutId', noIdSchema);
+const page = new PageWithoutId({ name: 'mongodb.org' });
+console.log(page.id); // undefined
+console.log(page._id instanceof mongoose.Types.ObjectId); // true
 ```
 
 ## option: _id {#_id}

@@ -34,4 +34,12 @@ describe('isInclusive', function() {
     assert.strictEqual(isInclusive({ sub: { _id: 1, name: 0 } }), true);
     assert.strictEqual(isInclusive({ arr: { $elemMatch: { _id: 1, flag: false } } }), true);
   });
+
+  it('treats `null` and `undefined` as inclusive literals', function() {
+    assert.strictEqual(isInclusive({ _id: 0, name: null }), true);
+    assert.strictEqual(isInclusive({ name: null }), true);
+    assert.strictEqual(isInclusive({ _id: 0, name: undefined }), true);
+    assert.strictEqual(isInclusive({ _id: null }), true);
+    assert.strictEqual(isInclusive({ sub: { name: null } }), true);
+  });
 });

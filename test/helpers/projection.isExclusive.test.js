@@ -35,4 +35,12 @@ describe('isExclusive', function() {
     assert.strictEqual(isExclusive({ _id: 1, name: undefined }), false);
     assert.strictEqual(isExclusive({ nested: {}, name: 0 }), true);
   });
+
+  it('treats `null` and `undefined` as inclusive literals', function() {
+    assert.strictEqual(isExclusive({ _id: 0, name: null }), false);
+    assert.strictEqual(isExclusive({ name: null }), false);
+    assert.strictEqual(isExclusive({ _id: 0, name: undefined }), false);
+    assert.strictEqual(isExclusive({ _id: null }), false);
+    assert.strictEqual(isExclusive({ sub: { name: null } }), false);
+  });
 });

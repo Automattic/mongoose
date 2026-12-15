@@ -125,6 +125,23 @@ describe('model', function() {
       assert.ok(!doc.prop);
     });
 
+    it('handles `_id` in projection like MongoDB does', function() {
+      db.deleteModel(/Test2/);
+      const schema = new Schema({ name: String, age: Number });
+      const Model = db.model('Test2', schema);
+      const _id = new DocumentObjectId();
+      const obj = () => ({ _id, name: 'test', age: 42 });
+
+      let doc = Model.hydrate(obj(), 'name');
+      assert.deepStrictEqual(doc.toObject(), { _id, name: 'test' });
+
+      doc = Model.hydrate(obj(), { name: 1, _id: 0 });
+      assert.deepStrictEqual(doc.toObject(), { name: 'test' });
+
+      doc = Model.hydrate(obj(), { _id: 0 });
+      assert.deepStrictEqual(doc.toObject(), { name: 'test', age: 42 });
+    });  
+      
     it('supports `_id: 1` in an exclusive projection', function() {
       db.deleteModel(/Test2/);
       const Model = db.model('Test2', new Schema({ name: String, age: Number }));

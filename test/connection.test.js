@@ -1984,24 +1984,20 @@ describe('connections:', function() {
         { model: 'Unregistered', name: 'insertOne', document: {} }
       ];
 
-      function assertResults(results, validationErrors) {
-        assert.strictEqual(results.length, ops.length);
-        assert.match(validationErrors[0].message, /Must specify model/);
-        assert.ok(validationErrors[1] instanceof mongoose.Error.MissingSchemaError);
-        assert.strictEqual(results[0], validationErrors[0]);
-        assert.strictEqual(results[1], validationErrors[1]);
-      }
-
       const res = await db.bulkWrite(ops, { ordered: false });
-      assertResults(res.mongoose.results, res.mongoose.validationErrors);
+      assert.strictEqual(res.mongoose.results.length, ops.length);
+      assert.match(res.mongoose.validationErrors[0].message, /Must specify model/);
+      assert.ok(res.mongoose.validationErrors[1] instanceof mongoose.Error.MissingSchemaError);
+      assert.strictEqual(res.mongoose.results[0], res.mongoose.validationErrors[0]);
+      assert.strictEqual(res.mongoose.results[1], res.mongoose.validationErrors[1]);
 
-      await assert.rejects(
-        () => db.bulkWrite(ops, { ordered: false, throwOnValidationError: true }),
-        err => {
-          assertResults(err.results, err.validationErrors);
-          return true;
-        }
-      );
+      const err = await db.bulkWrite(ops, { ordered: false, throwOnValidationError: true }).then(() => null, err => err);
+      assert.ok(err);
+      assert.strictEqual(err.results.length, ops.length);
+      assert.match(err.validationErrors[0].message, /Must specify model/);
+      assert.ok(err.validationErrors[1] instanceof mongoose.Error.MissingSchemaError);
+      assert.strictEqual(err.results[0], err.validationErrors[0]);
+      assert.strictEqual(err.results[1], err.validationErrors[1]);
     } finally {
       await db.close();
     }

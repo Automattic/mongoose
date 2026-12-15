@@ -573,6 +573,22 @@ describe('document modified', function() {
       assert.ok(elapsed < 2000, 'took ' + elapsed + 'ms');
     });
 
+    it('resolves aliases in nested subdocs without running virtuals (gh-16827)', function() {
+      const grandChildSchema = new Schema({ name: String });
+      const childSchema = new Schema({ g: { type: grandChildSchema, alias: 'grand' } });
+      childSchema.virtual('virtGrand').get(() => {
+        throw new Error('virtual should not run');
+      });
+      const Parent = db.model('Test', new Schema({ child: { type: childSchema, alias: 'kid' } }));
+
+      const doc = Parent.hydrate({ _id: new DocumentObjectId(), child: { g: { name: 'a' } } });
+      doc.child.g.name = 'b';
+
+      assert.ok(doc.isDirectModified('child.grand.name'));
+      assert.ok(doc.isDirectModified('kid.grand.name'));
+      assert.ok(!doc.isDirectModified('child.virtGrand.name'));
+    });
+
     it('should reset the modified state after calling unmarkModified', async function() {
       const b = new BlogPost();
       assert.equal(b.isModified('author'), false);

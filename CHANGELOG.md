@@ -1,3 +1,8 @@
+8.24.15 / 2026-12-15
+====================
+ * perf(document): avoid exponential recursion in isDirectModified() for deeply nested paths #16832 #16827 [mayur-dhavan](https://github.com/mayur-dhavan)
+ * perf(subdocument): check isNew before isDirectModified() in markModified() #16828 #16827 #16743 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+
 8.24.14 / 2026-12-14
 ====================
  * fix: do not convert plain objects with spoofed RegExp constructor name

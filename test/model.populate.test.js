@@ -2811,6 +2811,29 @@ describe('model: populate:', function() {
       }
       assert.ok(threw);
     });
+
+    it('readable error with refPath left out of an inclusive projection', async function() {
+      const offerSchema = new Schema({
+        text: String,
+        city: String,
+        formData: {
+          type: mongoose.Schema.Types.ObjectId,
+          refPath: 'city'
+        }
+      });
+
+      const Offer = db.model('Test', offerSchema);
+
+      await Offer.create({
+        text: 'special discount',
+        city: 'New York',
+        formData: new mongoose.Types.ObjectId()
+      });
+
+      const err = await Offer.findOne().populate('formData').select('text formData').then(() => null, err => err);
+      assert.ok(err);
+      assert.ok(err.message.includes('refPath `city` must not be excluded'), err.message);
+    });
   });
 
   it('strips out not-matched ids when populating a hydrated doc (gh-6435)', async function() {

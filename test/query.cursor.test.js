@@ -439,6 +439,52 @@ describe('QueryCursor', function() {
         assert.deepStrictEqual(doc, { title: 'post', user: { name: 'Axl', __v: 0 }, __v: 0 });
       }
     });
+
+    it('reports errors thrown by the lean transform', async function() {
+      const transform = () => { throw new Error('transform failed'); };
+
+      await assert.rejects(Model.find().lean({ transform }).cursor().next(), /transform failed/);
+      await assert.rejects(Model.find().lean({ transform }).cursor().eachAsync(() => {}), /transform failed/);
+      await assert.rejects(async() => {
+        // eslint-disable-next-line no-unused-vars
+        for await (const doc of Model.find().lean({ transform })) {
+          assert.fail('should not yield a document');
+        }
+      }, /transform failed/);
+
+      const stream = Model.find().lean({ transform }).cursor();
+      stream.resume();
+      const [err] = await once(stream, 'error');
+      assert.strictEqual(err.message, 'transform failed');
+    });
+
+    it('applies lean options before post find hooks', async function() {
+      const schema = new Schema({ name: String });
+      const hookDocs = [];
+      schema.post('find', docs => { hookDocs.push({ ...docs[0] }); });
+      const TestModel = db.model('Test2', schema);
+      await TestModel.create({ name: 'a' });
+      const transform = doc => { delete doc._id; };
+
+      await TestModel.find().lean({ transform, versionKey: false }).cursor().next();
+      assert.deepStrictEqual(hookDocs, [{ name: 'a' }]);
+    });
+
+    it('applies populate and the lean transform before post find hooks', async function() {
+      const User = db.model('User', new Schema({ name: String }));
+      const postSchema = new Schema({ title: String, user: { type: 'ObjectId', ref: 'User' } });
+      const hookDocs = [];
+      postSchema.post('find', docs => { hookDocs.push({ ...docs[0] }); });
+      const Post = db.model('Post', postSchema);
+      const user = await User.create({ name: 'Axl' });
+      await Post.create({ title: 'post', user: user._id });
+      const transform = doc => { delete doc._id; };
+
+      await Post.find().populate('user').lean({ transform }).cursor().next();
+      await Post.find().populate('user').batchSize(10).lean({ transform }).cursor().next();
+      const expected = { title: 'post', user: { name: 'Axl', __v: 0 }, __v: 0 };
+      assert.deepStrictEqual(hookDocs, [expected, expected]);
+    });
   });
 
   describe('#close()', function() {

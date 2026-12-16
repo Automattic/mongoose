@@ -1046,6 +1046,20 @@ describe('model', function() {
           ]);
         });
 
+        it('only aggregates documents of the appropriate discriminator when using a cursor', async function() {
+          const pipeline = [{ $match: { name: 'Test Event' } }];
+
+          const fromCursor = [];
+          await ImpressionEvent.aggregate(pipeline).cursor().eachAsync(doc => { fromCursor.push(doc.__t); });
+          assert.deepEqual(fromCursor, ['Impression']);
+
+          const fromAsyncIterator = [];
+          for await (const doc of ImpressionEvent.aggregate([{ $sort: { name: 1 } }])) {
+            fromAsyncIterator.push(doc.__t);
+          }
+          assert.deepEqual(fromAsyncIterator, ['Impression', 'Impression']);
+        });
+
         it('hides fields when discriminated model has select (gh-4991)', function(done) {
           const baseSchema = new mongoose.Schema({
             internal: {

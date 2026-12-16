@@ -4823,4 +4823,25 @@ describe('schema', function() {
     const doc = new Test2({ children: [{}] }).toObject();
     assert.strictEqual(doc.children[0].status, 'ACTIVE');
   });
+
+  it('Map getters in toObject and toJSON do not add $* and respect getters: false', function() {
+    const schema = new Schema({
+      prices: {
+        type: Map,
+        of: { type: Number, get: v => v / 100 }
+      }
+    });
+    const Test = mongoose.model('TestMapGettersToObject', schema);
+    const doc = new Test({ prices: { apple: 500 } });
+
+    assert.deepStrictEqual(doc.toObject({ flattenMaps: true, getters: true }).prices, { apple: 5 });
+    assert.deepStrictEqual(doc.toJSON({ getters: true }).prices, { apple: 5 });
+    assert.deepStrictEqual(doc.toObject({ flattenMaps: true, getters: false }).prices, { apple: 500 });
+    assert.deepStrictEqual(doc.toJSON({ getters: false }).prices, { apple: 500 });
+
+    const mapObj = doc.toObject({ getters: true }).prices;
+    assert.ok(mapObj instanceof Map);
+    assert.strictEqual(mapObj.get('apple'), 5);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(mapObj, '$*'), false);
+  });
 });

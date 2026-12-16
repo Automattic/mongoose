@@ -139,7 +139,7 @@ const schema = new Schema({
 });
 
 const Model = connection.model('BaseUserModel', schema);
-const ModelWithAge = model.discriminator('ModelWithAge', new Schema({
+const ModelWithAge = Model.discriminator('ModelWithAge', new Schema({
   age: {
     type: Int32, encrypt: { keyId: keyId2 }
   }
@@ -147,7 +147,7 @@ const ModelWithAge = model.discriminator('ModelWithAge', new Schema({
   encryptionType: 'queryableEncryption'
 }));
 
-const ModelWithBirthday = model.discriminator('ModelWithBirthday', new Schema({
+const ModelWithBirthday = Model.discriminator('ModelWithBirthday', new Schema({
   dob: {
     type: Int32, encrypt: { keyId: keyId3 }
   }

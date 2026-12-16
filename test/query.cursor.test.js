@@ -398,6 +398,47 @@ describe('QueryCursor', function() {
       const doc = await cursor.next();
       assert.ok(doc instanceof mongoose.Document);
     });
+
+    it('applies the lean transform to documents and subdocuments', async function() {
+      const TestModel = db.model('Test2', new Schema({ name: String, items: [{ label: String }] }));
+      await TestModel.create([{ name: 'a', items: [{ label: 'x' }] }, { name: 'b', items: [{ label: 'y' }] }]);
+      const transform = doc => { delete doc._id; };
+
+      const doc = await TestModel.find().sort({ name: 1 }).lean({ transform }).cursor().next();
+      assert.deepStrictEqual(doc, { name: 'a', items: [{ label: 'x' }], __v: 0 });
+
+      const docs = [];
+      await TestModel.find().sort({ name: 1 }).lean({ transform }).cursor().eachAsync(doc => {
+        docs.push(doc);
+      });
+      for await (const doc of TestModel.find().sort({ name: 1 }).lean({ transform })) {
+        docs.push(doc);
+      }
+      assert.deepStrictEqual(docs, [
+        { name: 'a', items: [{ label: 'x' }], __v: 0 },
+        { name: 'b', items: [{ label: 'y' }], __v: 0 },
+        { name: 'a', items: [{ label: 'x' }], __v: 0 },
+        { name: 'b', items: [{ label: 'y' }], __v: 0 }
+      ]);
+    });
+
+    it('removes the version key with lean({ versionKey: false })', async function() {
+      const doc = await Model.find().sort({ name: 1 }).select('-_id').lean({ versionKey: false }).cursor().next();
+      assert.deepStrictEqual(doc, { name: 'Axl' });
+    });
+
+    it('applies the lean transform after populate', async function() {
+      const User = db.model('User', new Schema({ name: String }));
+      const Post = db.model('Post', new Schema({ title: String, user: { type: 'ObjectId', ref: 'User' } }));
+      const user = await User.create({ name: 'Axl' });
+      await Post.create({ title: 'post', user: user._id });
+      const transform = doc => { delete doc._id; };
+
+      for (const batchSize of [1, 10]) {
+        const doc = await Post.find().populate('user').batchSize(batchSize).lean({ transform }).cursor().next();
+        assert.deepStrictEqual(doc, { title: 'post', user: { name: 'Axl', __v: 0 }, __v: 0 });
+      }
+    });
   });
 
   describe('#close()', function() {

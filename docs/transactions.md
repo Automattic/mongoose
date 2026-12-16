@@ -14,11 +14,15 @@ import mongoose from 'mongoose';
 To create a transaction, you first need to create a session using [`Mongoose#startSession`](api/mongoose.html#mongoose_Mongoose-startSession)
 or [`Connection#startSession()`](api/connection.html#connection_Connection-startSession).
 
-```javascript
-// Using Mongoose's default connection
-const session = await mongoose.startSession();
+To start a session on Mongoose's default connection:
 
-// Using custom connection
+```javascript
+const session = await mongoose.startSession();
+```
+
+Alternatively, to start a session on a custom connection:
+
+```javascript
 const db = await mongoose.createConnection(mongodbUri).asPromise();
 const session = await db.startSession();
 ```

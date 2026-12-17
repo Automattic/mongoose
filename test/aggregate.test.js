@@ -1403,4 +1403,30 @@ describe('aggregate: ', function() {
       err => err.message === 'Unauthorized aggregate operation: only allowed operations are permitted'
     );
   });
+
+  it('cursor() and explain() convert $accumulator functions to strings like exec() (gh-9364)', async function() {
+    const Test = db.model('Test', new Schema({ name: String, count: Number }));
+    await Test.create([{ name: 'a', count: 1 }, { name: 'a', count: 3 }]);
+
+    const aggregate = () => Test.aggregate([{
+      $group: {
+        _id: '$name',
+        total: {
+          $accumulator: {
+            init: function() { return 0; },
+            accumulate: function(state, count) { return state + count; },
+            accumulateArgs: ['$count'],
+            merge: function(a, b) { return a + b; },
+            lang: 'js'
+          }
+        }
+      }
+    }]);
+
+    const doc = await aggregate().cursor().next();
+    assert.deepStrictEqual(doc, { _id: 'a', total: 4 });
+
+    const explainOutput = await aggregate().explain();
+    assert.ok(explainOutput);
+  });
 });

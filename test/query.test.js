@@ -4063,6 +4063,37 @@ describe('Query', function() {
     assert.deepStrictEqual(names.sort(), expected);
   });
 
+  it('skips missing subdocuments when applying a lean transform', async function() {
+    const leafSchema = Schema({ name: String });
+    const Test = db.model('Test', Schema({
+      name: String,
+      items: [Schema({ name: String, leaf: leafSchema })],
+      child: Schema({ name: String })
+    }));
+    await Test.collection.insertMany([
+      { name: 'a', items: [{ name: 'item' }], child: { name: 'child' } },
+      { name: 'b' }
+    ]);
+
+    let names = [];
+    const transform = doc => {
+      delete doc._id;
+      names.push(doc.name);
+    };
+
+    const docs = await Test.find().sort({ name: 1 }).lean({ transform });
+    assert.deepStrictEqual(docs, [
+      { name: 'a', items: [{ name: 'item' }], child: { name: 'child' } },
+      { name: 'b' }
+    ]);
+    assert.deepStrictEqual(names.sort(), ['a', 'b', 'child', 'item']);
+
+    names = [];
+    const doc = await Test.find({ name: 'b' }).lean({ transform }).cursor().next();
+    assert.deepStrictEqual(doc, { name: 'b' });
+    assert.deepStrictEqual(names, ['b']);
+  });
+
   it('skips applying default projections over slice projections (gh-11940)', async function() {
     const commentSchema = new mongoose.Schema({
       comment: String

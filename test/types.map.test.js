@@ -1305,6 +1305,17 @@ describe('Map', function() {
     assert.deepEqual(Array.from(fromDb.map.get('key')), [1, 2, 3]);
   });
 
+  it('tracks set() when the new value equals the getter output of the prior value (gh-16858)', function() {
+    const Test = db.model('Test', new Schema({
+      prices: { type: Map, of: { type: Number, get: cents => cents / 100 } }
+    }));
+
+    const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), prices: { us: 1000 } });
+    doc.prices.set('us', 10);
+
+    assert.deepStrictEqual(doc.$getChanges(), { $set: { 'prices.us': 10 } });
+  });
+
   it('saves the replaced array when set() is followed by push(), pull() or addToSet() on a map of arrays (gh-16539)', async function() {
     const Test = db.model('Test', new Schema({
       arrays: { type: Map, of: [Number] }

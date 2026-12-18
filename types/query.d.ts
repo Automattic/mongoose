@@ -305,6 +305,14 @@ declare module 'mongoose' {
     circle(path: string, area: any): this;
     circle(area: any): this;
 
+    /** @deprecated Use `circle()` instead. */
+    center(path: string, area: any): this;
+    center(area: any): this;
+
+    /** @deprecated Use `circle()` instead. */
+    centerSphere(path: string, area: any): this;
+    centerSphere(area: any): this;
+
     /** Make a copy of this query so you can re-execute it. */
     clone(): this;
 
@@ -738,6 +746,10 @@ declare module 'mongoose' {
     /** Specifies a `$near` or `$nearSphere` condition */
     near(path: string, val: any): this;
     near(val: any): this;
+
+    /** @deprecated Use `near()` with the `spherical` option instead. */
+    nearSphere(path: string, val: any): this;
+    nearSphere(val: any): this;
 
     /** Specifies an `$nin` query condition. When called with one argument, the most recent path passed to `where()` is used. */
     nin(path: string, val: any[]): this;

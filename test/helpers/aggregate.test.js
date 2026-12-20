@@ -160,6 +160,22 @@ describe('prepareDiscriminatorPipeline', function() {
     assert.deepStrictEqual(scoreFusionPipeline, [{ $scoreFusion: { input: { pipelines: { byAge: [match, score] }, normalization: 'none' } } }]);
   });
 
+  it('leaves invalid fusion inputs for MongoDB to validate', function() {
+    const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
+    const stages = [
+      { $rankFusion: {} },
+      { $scoreFusion: { input: {} } },
+      { $rankFusion: { input: { pipelines: [] } } },
+      { $rankFusion: { input: { pipelines: { byName: {} } } } }
+    ];
+
+    for (const stage of stages) {
+      const pipeline = [stage];
+      prepareDiscriminatorPipeline(pipeline, fakeSchema);
+      assert.deepStrictEqual(pipeline, [stage]);
+    }
+  });
+
   it('does not add discriminator filter to stages that return metadata', function() {
     const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
 

@@ -126,16 +126,38 @@ describe('prepareDiscriminatorPipeline', function() {
     const vectorSearchMatchPipeline = [vectorSearch, { $match: { name: 'test' } }];
     prepareDiscriminatorPipeline(vectorSearchMatchPipeline, fakeSchema);
     assert.deepStrictEqual(vectorSearchMatchPipeline, [vectorSearch, { $match: { name: 'test', __t: 'Child' } }]);
+  });
 
-    const rankFusion = { $rankFusion: { input: { pipelines: { byName: [{ $sort: { name: 1 } }] } } } };
+  it('preserves conflicting discriminator filters after $search and $vectorSearch', function() {
+    const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
+    const search = { $search: { text: { query: 'test', path: 'name' } } };
+    const searchPipeline = [search, { $match: { __t: 'Other' } }];
+    prepareDiscriminatorPipeline(searchPipeline, fakeSchema);
+    assert.deepStrictEqual(searchPipeline, [search, { $match: { __t: 'Child' } }, { $match: { __t: 'Other' } }]);
+
+    const vectorSearch = { $vectorSearch: { index: 'test', path: 'embedding', queryVector: [1], numCandidates: 10, limit: 5 } };
+    const vectorSearchPipeline = [vectorSearch, { $match: { __t: null } }];
+    prepareDiscriminatorPipeline(vectorSearchPipeline, fakeSchema);
+    assert.deepStrictEqual(vectorSearchPipeline, [vectorSearch, { $match: { __t: 'Child' } }, { $match: { __t: null } }]);
+  });
+
+  it('adds the discriminator filter to each fusion input without modifying the original pipelines', function() {
+    const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
+    const match = { $match: { __t: 'Child' } };
+    const byName = [{ $sort: { name: 1 } }, { $limit: 1 }];
+    const search = { $search: { text: { query: 'test', path: 'name' } } };
+
+    const rankFusion = { $rankFusion: { input: { pipelines: { byName, byText: [search] } } } };
     const rankFusionPipeline = [rankFusion];
     prepareDiscriminatorPipeline(rankFusionPipeline, fakeSchema);
-    assert.deepStrictEqual(rankFusionPipeline, [rankFusion, { $match: { __t: 'Child' } }]);
+    assert.deepStrictEqual(rankFusionPipeline, [{ $rankFusion: { input: { pipelines: { byName: [match, ...byName], byText: [search, match] } } } }]);
+    assert.deepStrictEqual(rankFusion.$rankFusion.input.pipelines, { byName: [{ $sort: { name: 1 } }, { $limit: 1 }], byText: [search] });
 
-    const scoreFusion = { $scoreFusion: { input: { pipelines: { byAge: [{ $score: { score: '$age' } }] }, normalization: 'none' } } };
+    const score = { $score: { score: '$age' } };
+    const scoreFusion = { $scoreFusion: { input: { pipelines: { byAge: [score] }, normalization: 'none' } } };
     const scoreFusionPipeline = [scoreFusion];
     prepareDiscriminatorPipeline(scoreFusionPipeline, fakeSchema);
-    assert.deepStrictEqual(scoreFusionPipeline, [scoreFusion, { $match: { __t: 'Child' } }]);
+    assert.deepStrictEqual(scoreFusionPipeline, [{ $scoreFusion: { input: { pipelines: { byAge: [match, score] }, normalization: 'none' } } }]);
   });
 
   it('does not add discriminator filter to stages that return metadata', function() {
@@ -160,5 +182,9 @@ describe('prepareDiscriminatorPipeline', function() {
     const listSearchIndexesPipeline = [{ $listSearchIndexes: {} }];
     prepareDiscriminatorPipeline(listSearchIndexesPipeline, fakeSchema);
     assert.deepStrictEqual(listSearchIndexesPipeline, [{ $listSearchIndexes: {} }]);
+
+    const listCatalogPipeline = [{ $listCatalog: {} }];
+    prepareDiscriminatorPipeline(listCatalogPipeline, fakeSchema);
+    assert.deepStrictEqual(listCatalogPipeline, [{ $listCatalog: {} }]);
   });
 });

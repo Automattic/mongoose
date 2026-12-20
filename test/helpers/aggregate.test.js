@@ -174,7 +174,17 @@ describe('prepareDiscriminatorPipeline', function() {
 
   it('filters fusion results when the driver serializes the input pipelines', function() {
     const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
-    const pipelines = { toBSON: () => ({ byName: [{ $sort: { name: 1 } }] }) };
+    class Pipelines {
+      constructor() {
+        this.byName = [{ $sort: { name: 1 } }];
+      }
+
+      toBSON() {
+        return { byName: [{ $sort: { name: -1 } }] };
+      }
+    }
+
+    const pipelines = new Pipelines();
     const rankFusion = { $rankFusion: { input: { pipelines } } };
     const pipeline = [rankFusion, { $match: { __t: 'Other' } }];
 
@@ -197,7 +207,7 @@ describe('prepareDiscriminatorPipeline', function() {
     for (const stage of stages) {
       const pipeline = [stage];
       prepareDiscriminatorPipeline(pipeline, fakeSchema);
-      assert.deepStrictEqual(pipeline[0], stage);
+      assert.deepStrictEqual(pipeline, [stage, { $match: { __t: 'Child' } }]);
     }
   });
 

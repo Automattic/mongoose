@@ -160,13 +160,27 @@ describe('prepareDiscriminatorPipeline', function() {
     assert.deepStrictEqual(scoreFusionPipeline, [{ $scoreFusion: { input: { pipelines: { byAge: [match, score] }, normalization: 'none' } } }]);
   });
 
+  it('filters fusion pipelines passed as a Map', function() {
+    const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
+    const byName = [{ $sort: { name: 1 } }, { $limit: 1 }];
+    const pipelines = new Map([['byName', byName]]);
+    const pipeline = [{ $rankFusion: { input: { pipelines } } }];
+
+    prepareDiscriminatorPipeline(pipeline, fakeSchema);
+
+    assert.deepStrictEqual(pipeline[0].$rankFusion.input.pipelines, { byName: [{ $match: { __t: 'Child' } }, ...byName] });
+    assert.deepStrictEqual(pipelines.get('byName'), [{ $sort: { name: 1 } }, { $limit: 1 }]);
+  });
+
   it('leaves invalid fusion inputs for MongoDB to validate', function() {
     const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
     const stages = [
       { $rankFusion: {} },
       { $scoreFusion: { input: {} } },
       { $rankFusion: { input: { pipelines: [] } } },
-      { $rankFusion: { input: { pipelines: { byName: {} } } } }
+      { $rankFusion: { input: { pipelines: { byName: {} } } } },
+      { $rankFusion: { input: { pipelines: { byName: [{ $sort: { name: 1 } }], byAge: [] } } } },
+      { $rankFusion: { input: { pipelines: new Date(0) } } }
     ];
 
     for (const stage of stages) {

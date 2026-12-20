@@ -174,23 +174,21 @@ describe('prepareDiscriminatorPipeline', function() {
 
   it('filters fusion results when the driver serializes the input pipelines', function() {
     const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
-    class Pipelines {
-      constructor() {
-        this.byName = [{ $sort: { name: 1 } }];
-      }
 
-      toBSON() {
-        return { byName: [{ $sort: { name: -1 } }] };
-      }
+    for (const key of ['stage', 'fusion', 'input', 'pipelines', 'byName']) {
+      const byName = [{ $sort: { name: 1 } }];
+      const pipelines = { byName };
+      const input = { pipelines };
+      const fusion = { input };
+      const stage = { $rankFusion: fusion };
+      const target = { stage, fusion, input, pipelines, byName }[key];
+      Object.defineProperty(target, 'toBSON', { value: () => assert.fail('Only the driver should call toBSON()') });
+
+      const pipeline = [stage, { $match: { __t: 'Other' } }];
+      prepareDiscriminatorPipeline(pipeline, fakeSchema);
+      assert.strictEqual(pipeline[0], stage, key);
+      assert.deepStrictEqual(pipeline.slice(1), [{ $match: { __t: 'Child' } }, { $match: { __t: 'Other' } }]);
     }
-
-    const pipelines = new Pipelines();
-    const rankFusion = { $rankFusion: { input: { pipelines } } };
-    const pipeline = [rankFusion, { $match: { __t: 'Other' } }];
-
-    prepareDiscriminatorPipeline(pipeline, fakeSchema);
-
-    assert.deepStrictEqual(pipeline, [rankFusion, { $match: { __t: 'Child' } }, { $match: { __t: 'Other' } }]);
   });
 
   it('leaves invalid fusion inputs for MongoDB to validate', function() {

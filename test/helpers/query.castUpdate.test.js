@@ -51,7 +51,7 @@ describe('castUpdate', function() {
     const eventSchema = new Schema({ name: String }, { discriminatorKey: 'kind' });
     const schema = new Schema({ events: [eventSchema] });
     schema.path('events').discriminator('Purchase', new Schema({
-      details: { quantity: Number, currency: String }
+      details: { quantity: Number, currency: String, serial: { type: Number, immutable: true } }
     }));
     schema.path('events').discriminator('Click', new Schema({ url: String }));
 
@@ -72,6 +72,36 @@ describe('castUpdate', function() {
       const update = { $set: { 'events.$[event].details': { quantity: '2', unknown: 1 } } };
       assert.deepStrictEqual(castUpdate(schema, update, options), {
         $set: { 'events.$[event].details': { quantity: 2 } }
+      });
+    });
+
+    it('strips immutable fields from a replacement while casting mutable siblings', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      const update = { $set: { 'events.$.details': { serial: '9', quantity: '2' } } };
+      assert.deepStrictEqual(castUpdate(schema, update, { strict: true }, null, filter), {
+        $set: { 'events.$.details': { quantity: 2 } }
+      });
+    });
+
+    it('reports the immutable discriminator field in strict throw mode', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      const update = { $set: { 'events.$.details': { serial: '9' } } };
+      assert.throws(
+        () => castUpdate(schema, update, { strict: 'throw' }, null, filter),
+        { name: 'StrictModeError', message: /events\.\$\.details\.serial is immutable/ }
+      );
+    });
+
+    it('casts immutable discriminator fields on insert or when overwriteImmutable is set', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      const insert = { $setOnInsert: { 'events.$.details': { serial: '9' } } };
+      assert.deepStrictEqual(castUpdate(schema, insert, { strict: 'throw' }, null, filter), {
+        $setOnInsert: { 'events.$.details': { serial: 9 } }
+      });
+      const update = { $set: { 'events.$.details': { serial: '9' } } };
+      const options = { strict: 'throw', overwriteImmutable: true };
+      assert.deepStrictEqual(castUpdate(schema, update, options, null, filter), {
+        $set: { 'events.$.details': { serial: 9 } }
       });
     });
 

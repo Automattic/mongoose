@@ -943,6 +943,31 @@ describe('Map', function() {
     assert.equal(doc.get('books.casino-royale'), 'Casino Royale, by Ian Fleming');
   });
 
+  it('applies getters to map values in toObject({ getters: true })', function() {
+    const schema = mongoose.Schema({
+      prices: { type: Map, of: { type: Number, get: v => v / 100 } },
+      nested: {
+        prices: { type: Map, of: { type: Number, get: v => v / 100 } }
+      },
+      empty: { type: Map, of: { type: Number, get: v => v / 100 } }
+    });
+    const Model = db.model('Test', schema);
+
+    const doc = Model.hydrate({ prices: { us: 1000 }, nested: { prices: { eu: 500 } } });
+    const obj = doc.toObject({ getters: true });
+
+    assert.ok(obj.prices instanceof Map);
+    assert.deepStrictEqual([...obj.prices.entries()], [['us', 10]]);
+    assert.deepStrictEqual([...obj.nested.prices.entries()], [['eu', 5]]);
+    assert.strictEqual(obj.empty, undefined);
+    // `$*` is the schema path for map values, it must not be added as a key
+    assert.ok(!Object.hasOwn(obj.prices, '$*'));
+
+    // Getters are applied once, and the document keeps the raw values
+    assert.deepStrictEqual(doc.toObject({ getters: true, flattenMaps: true }).prices, { us: 10 });
+    assert.strictEqual(doc.prices.get('us', { getters: false }), 1000);
+  });
+
   it('runs setters declared on the map path', function() {
     const schema = mongoose.Schema({
       books: {

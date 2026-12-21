@@ -51,9 +51,10 @@ const ParentModel = model<Parent>('Parent', new Schema({
 const childSchema = new Schema({ name: String });
 const ChildModel = model<Child>('Child', childSchema);
 
-// Populate with `Paths` generic `{ child: Child }` to override `child` path
 ParentModel.findOne({}).populate<Pick<PopulatedParent, 'child'>>('child').orFail().then(doc => {
-  // Works
+  if (doc.child == null) {
+    throw new Error('Child not found');
+  }
   const t: string = doc.child.name;
 });
 ```
@@ -63,11 +64,11 @@ ParentModel.findOne({}).populate<Pick<PopulatedParent, 'child'>>('child').orFail
 Mongoose also exports a `PopulatedDoc` type that helps you define populated documents in your document interface:
 
 ```ts
-import { Schema, model, Document, PopulatedDoc } from 'mongoose';
+import { Schema, model, Document, PopulatedDoc, Types } from 'mongoose';
 
-// `child` is either an ObjectId or a populated document
+// A missing referenced document populates as null.
 interface Parent {
-  child?: PopulatedDoc<Document<ObjectId> & Child>,
+  child?: PopulatedDoc<Document<Types.ObjectId> & Child> | null,
   name?: string
 }
 const ParentModel = model<Parent>('Parent', new Schema({
@@ -81,19 +82,20 @@ interface Child {
 const childSchema = new Schema({ name: String });
 const ChildModel = model<Child>('Child', childSchema);
 
-ParentModel.findOne({}).populate('child').orFail().then((doc: Parent) => {
+ParentModel.findOne({}).populate('child').orFail().then(doc => {
   const child = doc.child;
-  if (child == null || child instanceof ObjectId) {
+  if (child == null || child instanceof Types.ObjectId) {
     throw new Error('should be populated');
-  } else {
-    // Works
-    doc.child.name.trim();
   }
+  child.name?.trim();
 });
 ```
+
+To reuse this check, write a function that takes `child: Parent['child']` and returns `child != null && !(child instanceof Types.ObjectId)`.
+Use the [type predicate](https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates) `child is Document<Types.ObjectId> & Child` as its return type so TypeScript narrows the value at each call site.
 
 However, we recommend using the `.populate<{ child: Child }>` syntax from the first section instead of `PopulatedDoc`.
 Here's two reasons why:
 
-1. You still need to add an extra check to check if `child instanceof ObjectId`. Otherwise, the TypeScript compiler will fail with `Property name does not exist on type ObjectId`. So using `PopulatedDoc<>` means you need an extra check everywhere you use `doc.child`.
+1. With `PopulatedDoc`, you need to rule out `Types.ObjectId` before accessing properties like `child.name`, even after calling `populate()`.
 2. In the `Parent` interface, `child` is a hydrated document, which makes it difficult for Mongoose to infer the type of `child` when you use `lean()` or `toObject()`.

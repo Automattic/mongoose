@@ -15492,6 +15492,26 @@ describe('document', function() {
     assert.strictEqual(updatedItem.nested.get('inserted2').map.get('a1'), 1);
   });
 
+  it('tracks changes to arrays, maps, and subdocs set by dotted path underneath a single nested subdoc', async function() {
+    const childSchema = new Schema({ tags: [String], counts: { type: Map, of: Number }, geo: new Schema({ lat: Number }, { _id: false }) }, { _id: false });
+    const Test = db.model('Test', new Schema({ child: childSchema }));
+
+    const doc = await Test.create({ child: {} });
+    doc.set('child.tags', ['a']);
+    doc.set('child.counts', { a: 1 });
+    doc.set('child.geo', { lat: 1 });
+    await doc.save();
+
+    doc.child.tags.push('b');
+    doc.child.counts.set('b', 2);
+    doc.child.geo.lat = 2;
+    assert.deepStrictEqual(doc.$getChanges().$set, { 'child.counts.b': 2, 'child.geo.lat': 2 });
+    await doc.save();
+
+    const fromDb = await Test.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.child, { tags: ['a', 'b'], counts: { a: 1, b: 2 }, geo: { lat: 2 } });
+  });
+
   it('removes versionKey from output if versionKey: false set on toObject() or toJSON() (gh-15578)', async function() {
     const schema = new mongoose.Schema({ name: String }, { versionKey: '__v' });
     const Model = db.model('Test', schema);

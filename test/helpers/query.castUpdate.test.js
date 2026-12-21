@@ -67,6 +67,15 @@ describe('castUpdate', function() {
       });
     });
 
+    it('rejects scalar values for the whole nested object', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      assert.throws(
+        () => castUpdate(schema, { $set: { 'events.$.details': 'oops' } }, { strict: 'throw' }, null, filter),
+        { name: 'StrictModeError', path: 'events.$.details' }
+      );
+      assert.deepStrictEqual(castUpdate(schema, { $inc: { 'events.$.details': 1 } }, {}, null, filter), {});
+    });
+
     it('casts replacement fields using the discriminator selected by an array filter', function() {
       const options = { arrayFilters: [{ 'event.kind': 'Purchase' }] };
       const update = { $set: { 'events.$[event].details': { quantity: '2', unknown: 1 } } };

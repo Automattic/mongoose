@@ -47,6 +47,101 @@ describe('castUpdate', function() {
     assert.deepEqual(res, { $set: toBeUpdated });
   });
 
+  describe('nested objects on embedded discriminators', function() {
+    const eventSchema = new Schema({ name: String }, { discriminatorKey: 'kind' });
+    const schema = new Schema({ events: [eventSchema] });
+    schema.path('events').discriminator('Purchase', new Schema({
+      details: { quantity: Number, currency: String, serial: { type: Number, immutable: true } }
+    }));
+    schema.path('events').discriminator('Click', new Schema({ url: String }));
+
+    it('keeps $unset and null assignments to the whole nested object', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      const unset = { $unset: { 'events.$.details': 1, 'events.$.unknown': 1 } };
+      assert.deepStrictEqual(castUpdate(schema, unset, {}, null, filter), {
+        $unset: { 'events.$.details': 1 }
+      });
+      const update = { 'events.$.details': null };
+      assert.deepStrictEqual(castUpdate(schema, update, { strict: 'throw' }, null, filter), {
+        $set: { 'events.$.details': null }
+      });
+    });
+
+    it('rejects scalar values for the whole nested object', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      assert.throws(
+        () => castUpdate(schema, { $set: { 'events.$.details': 'oops' } }, { strict: 'throw' }, null, filter),
+        { name: 'StrictModeError', path: 'events.$.details' }
+      );
+      assert.deepStrictEqual(castUpdate(schema, { $inc: { 'events.$.details': 1 } }, {}, null, filter), {});
+    });
+
+    it('casts replacement fields using the discriminator selected by an array filter', function() {
+      const options = { arrayFilters: [{ 'event.kind': 'Purchase' }] };
+      const update = { $set: { 'events.$[event].details': { quantity: '2', unknown: 1 } } };
+      assert.deepStrictEqual(castUpdate(schema, update, options), {
+        $set: { 'events.$[event].details': { quantity: 2 } }
+      });
+    });
+
+    it('strips immutable fields from a replacement while casting mutable siblings', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      const update = { $set: { 'events.$.details': { serial: '9', quantity: '2' } } };
+      assert.deepStrictEqual(castUpdate(schema, update, { strict: true }, null, filter), {
+        $set: { 'events.$.details': { quantity: 2 } }
+      });
+    });
+
+    it('reports the immutable discriminator field in strict throw mode', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      const update = { $set: { 'events.$.details': { serial: '9' } } };
+      assert.throws(
+        () => castUpdate(schema, update, { strict: 'throw' }, null, filter),
+        { name: 'StrictModeError', message: /events\.\$\.details\.serial is immutable/ }
+      );
+    });
+
+    it('casts immutable discriminator fields on insert or when overwriteImmutable is set', function() {
+      const filter = { 'events.kind': 'Purchase' };
+      const insert = { $setOnInsert: { 'events.$.details': { serial: '9' } } };
+      assert.deepStrictEqual(castUpdate(schema, insert, { strict: 'throw' }, null, filter), {
+        $setOnInsert: { 'events.$.details': { serial: 9 } }
+      });
+      const update = { $set: { 'events.$.details': { serial: '9' } } };
+      const options = { strict: 'throw', overwriteImmutable: true };
+      assert.deepStrictEqual(castUpdate(schema, update, options, null, filter), {
+        $set: { 'events.$.details': { serial: 9 } }
+      });
+    });
+
+    it('retains a discriminator specified in the update when casting nested fields', function() {
+      const update = { $set: { 'events.$.kind': 'Purchase', 'events.$.details': { quantity: '2' } } };
+      assert.deepStrictEqual(castUpdate(schema, update), {
+        $set: { 'events.$.kind': 'Purchase', 'events.$.details': { quantity: 2 } }
+      });
+    });
+
+    it('uses the matching array filter when two discriminators share an array', function() {
+      const options = { arrayFilters: [{ 'purchase.kind': 'Purchase' }, { 'click.kind': 'Click' }] };
+      const purchase = 'events.$[purchase].details';
+      const click = 'events.$[click].details';
+      for (const paths of [[click, purchase], [purchase, click]]) {
+        const update = { $set: Object.fromEntries(paths.map(path => [path, { quantity: '2' }])) };
+        assert.deepStrictEqual(castUpdate(schema, update, options), {
+          $set: { [purchase]: { quantity: 2 } }
+        });
+      }
+    });
+
+    it('still rejects a nested object that belongs to a different discriminator', function() {
+      const update = { $unset: { 'events.$.details': 1 } };
+      assert.throws(
+        () => castUpdate(schema, update, { strict: 'throw' }, null, { 'events.kind': 'Click' }),
+        { name: 'StrictModeError', path: 'events.$.details' }
+      );
+    });
+  });
+
   it('casts a schema path whose name is also an update modifier', function() {
     // Arrange
     const accountSchema = new Schema({ $each: Number });

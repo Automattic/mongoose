@@ -91,9 +91,6 @@ ParentModel.findOne({}).populate('child').orFail().then(doc => {
 });
 ```
 
-To reuse this check, write a function that takes `child: Parent['child']` and returns `child != null && !(child instanceof Types.ObjectId)`.
-Use the [type predicate](https://www.typescriptlang.org/docs/handbook/2/narrowing.html#using-type-predicates) `child is Document<Types.ObjectId> & Child` as its return type so TypeScript narrows the value at each call site.
-
 However, we recommend using the `.populate<{ child: Child }>` syntax from the first section instead of `PopulatedDoc`.
 Here's two reasons why:
 

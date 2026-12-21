@@ -949,16 +949,25 @@ describe('Map', function() {
       nested: {
         prices: { type: Map, of: { type: Number, get: v => v / 100 } }
       },
-      empty: { type: Map, of: { type: Number, get: v => v / 100 } }
+      empty: { type: Map, of: { type: Number, get: v => v / 100 } },
+      history: { type: Map, of: [{ type: Number, get: v => v / 100 }] }
     });
     const Model = db.model('Test', schema);
 
-    const doc = Model.hydrate({ prices: { us: 1000 }, nested: { prices: { eu: 500 } } });
+    const doc = Model.hydrate({
+      prices: { us: 1000 },
+      nested: { prices: { eu: 500 } },
+      history: { us: [100, 200] }
+    });
     const obj = doc.toObject({ getters: true });
 
     assert.ok(obj.prices instanceof Map);
     assert.deepStrictEqual([...obj.prices.entries()], [['us', 10]]);
     assert.deepStrictEqual([...obj.nested.prices.entries()], [['eu', 5]]);
+    assert.deepStrictEqual([...obj.history.entries()], [['us', [1, 2]]]);
+    assert.ok(!obj.history.get('us').isMongooseArray);
+    assert.deepStrictEqual(doc.toObject({ getters: true, flattenMaps: true }).history, { us: [1, 2] });
+    assert.deepStrictEqual(doc.history.get('us', { getters: false }).toObject(), [100, 200]);
     assert.strictEqual(obj.empty, undefined);
     // `$*` is the schema path for map values, it must not be added as a key
     assert.ok(!Object.hasOwn(obj.prices, '$*'));

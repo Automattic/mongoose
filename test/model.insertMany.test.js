@@ -702,6 +702,39 @@ describe('insertMany()', function() {
 
   });
 
+  it('insertMany() runs post hooks with populate, rawResult, and no valid documents', async function() {
+    const Movie = db.model('Movie', Schema({ name: String }));
+    const personSchema = Schema({
+      name: { type: String, required: true },
+      favoriteMovie: { type: 'ObjectId', ref: 'Movie' }
+    });
+    const postHookResults = [];
+    personSchema.post('insertMany', function(res) {
+      postHookResults.push(res);
+    });
+    const Person = db.model('Person', personSchema);
+
+    const movie = await Movie.create({ name: 'The Empire Strikes Back' });
+    const people = await Person.insertMany([{ name: 'Test1', favoriteMovie: movie._id }], { populate: 'favoriteMovie' });
+    assert.equal(people[0].favoriteMovie.name, 'The Empire Strikes Back');
+    assert.strictEqual(postHookResults.length, 1);
+    assert.strictEqual(postHookResults[0], people);
+    assert.equal(postHookResults[0][0].favoriteMovie.name, 'The Empire Strikes Back');
+
+    const rawResult = await Person.insertMany([{ name: 'Test2' }], { rawResult: true });
+    assert.strictEqual(postHookResults.length, 2);
+    assert.strictEqual(postHookResults[1], rawResult);
+
+    const noValidDocs = await Person.insertMany([{}], { ordered: false });
+    assert.deepStrictEqual(noValidDocs, []);
+    assert.strictEqual(postHookResults.length, 3);
+    assert.strictEqual(postHookResults[2], noValidDocs);
+
+    await Person.insertMany([]);
+    assert.strictEqual(postHookResults.length, 4);
+    assert.deepStrictEqual(postHookResults[3], []);
+  });
+
   it('insertMany() sets `isNew` for inserted documents with `ordered = false` (gh-9677)', async function() {
     const schema = new Schema({
       title: { type: String, required: true, unique: true }

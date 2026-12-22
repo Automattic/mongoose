@@ -455,6 +455,32 @@ describe('model', function() {
     });
   });
 
+  it('sets correct partialFilterExpression for child schema with $and and $or', async function() {
+    const childSchema = new Schema({ email: String, verified: Boolean, age: Number });
+    childSchema.index({ email: 1 }, {
+      unique: true,
+      partialFilterExpression: {
+        $or: [{ $and: [{ verified: true }, { age: { $gte: 18 } }] }, { age: { $lt: 5 } }]
+      }
+    });
+    const Model = db.model('Test', new Schema({ user: childSchema }));
+
+    await Model.init();
+
+    const indexes = await Model.listIndexes();
+    assert.equal(indexes.length, 2);
+    assert.deepEqual(indexes[1].partialFilterExpression, {
+      $or: [
+        { $and: [{ 'user.verified': true }, { 'user.age': { $gte: 18 } }] },
+        { 'user.age': { $lt: 5 } }
+      ]
+    });
+
+    const user = { email: 'test@test.com', verified: true, age: 20 };
+    await Model.create({ user });
+    await assert.rejects(Model.create({ user }), { code: 11000 });
+  });
+
   it('creates indexes for a model registered again with another collection name (gh-16796)', async function() {
     const schema = new Schema({ username: { type: String, unique: true } });
     const Test = db.model('Test', schema);

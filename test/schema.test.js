@@ -4823,4 +4823,19 @@ describe('schema', function() {
     const doc = new Test2({ children: [{}] }).toObject();
     assert.strictEqual(doc.children[0].status, 'ACTIVE');
   });
+
+  it('applies embedded schema type transforms on nested arrays in toObject', function() {
+    const toUpperCase = v => v.toUpperCase();
+    const schema = new Schema({
+      nested: {
+        tags: [{ type: String, transform: toUpperCase }]
+      }
+    });
+    const Test = db.model('Test', schema);
+
+    const doc = new Test({ nested: { tags: ['a', 'b'] } });
+    const obj = doc.toObject();
+    assert.deepStrictEqual(obj.nested.tags, ['A', 'B']);
+    assert.strictEqual(obj['nested.tags'], undefined);
+  });
 });

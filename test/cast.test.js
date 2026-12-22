@@ -149,6 +149,35 @@ describe('cast: ', function() {
         { x: { $bitsAnySet: 3 } });
     });
 
+    it('with double, decimal128 and bigint', function() {
+      for (const type of ['Double', 'Decimal128', 'BigInt']) {
+        const schema = new Schema({ x: type });
+        for (const op of ['$bitsAllClear', '$bitsAnyClear', '$bitsAllSet', '$bitsAnySet']) {
+          assert.deepStrictEqual(cast(schema, { x: { [op]: [0, '2'] } }),
+            { x: { [op]: [0, 2] } }, type);
+          assert.deepStrictEqual(cast(schema, { x: { [op]: Buffer.from([5]) } }),
+            { x: { [op]: Buffer.from([5]) } }, type);
+        }
+        assert.throws(function() {
+          cast(schema, { x: { $bitsAllSet: ['Not a number'] } });
+        }, /Cast to number failed/, type);
+      }
+    });
+
+    it('casts a single bitmask to a number for double and decimal128', function() {
+      for (const type of ['Double', 'Decimal128']) {
+        const schema = new Schema({ x: type });
+        assert.deepStrictEqual(cast(schema, { x: { $bitsAllSet: '5' } }),
+          { x: { $bitsAllSet: 5 } }, type);
+      }
+    });
+
+    it('does not lose precision with a bigint bitmask', function() {
+      const schema = new Schema({ x: BigInt });
+      assert.deepStrictEqual(cast(schema, { x: { $bitsAllSet: '9007199254740993' } }),
+        { x: { $bitsAllSet: 9007199254740993n } });
+    });
+
     it('throws when invalid', function() {
       const schema = new Schema({ x: Number });
       assert.throws(function() {

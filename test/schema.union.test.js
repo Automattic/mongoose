@@ -403,4 +403,93 @@ describe('Union', function() {
     const fromDb = await TestModel.collection.findOne({ _id: doc._id });
     assert.deepStrictEqual(fromDb.test, ['a', 'b', 'c']);
   });
+
+  it('supports conditional query operators supported by union member types', async function() {
+    const schema = new Schema({
+      test: {
+        type: 'Union',
+        of: [String, Number, Date]
+      }
+    });
+    const TestModel = db.model('Test', schema);
+
+    const d1 = new Date('2025-05-01T00:00:00.000Z');
+    const d2 = new Date('2025-06-01T00:00:00.000Z');
+    await TestModel.create([
+      { test: 5 },
+      { test: 10 },
+      { test: 'alpha' },
+      { test: 'beta' },
+      { test: d1 },
+      { test: d2 }
+    ]);
+
+    // Exact numeric match preferred over String casting 5 -> '5'
+    const gtNum = await TestModel.find({ test: { $gt: 5 } });
+    assert.deepStrictEqual(gtNum.map(d => d.test), [10]);
+
+    const lteNum = await TestModel.find({ test: { $lte: 5 } });
+    assert.deepStrictEqual(lteNum.map(d => d.test), [5]);
+
+    const regexDocs = await TestModel.find({ test: { $regex: /^alp/i } });
+    assert.deepStrictEqual(regexDocs.map(d => d.test), ['alpha']);
+
+    const modDocs = await TestModel.find({ test: { $mod: [2, 0] } });
+    assert.deepStrictEqual(modDocs.map(d => d.test), [10]);
+
+    const gtDate = await TestModel.find({ test: { $gt: d1 } });
+    assert.deepStrictEqual(gtDate.map(d => d.test.valueOf()), [d2.valueOf()]);
+
+    const notRegex = await TestModel.find({ test: { $not: /^alp/ } });
+    assert.strictEqual(notRegex.length, 5);
+  });
+
+  it('casts string values for $gt/$gte/$lt/$lte and runs union setters on comparison operators', async function() {
+    const schema = new Schema({
+      val: {
+        type: 'Union',
+        of: [Number, Date],
+        set: v => (typeof v === 'string' ? v.replace(/^prefix:/, '') : v)
+      }
+    });
+    const TestModel = db.model('Test', schema);
+
+    const d1 = new Date('2025-05-01T00:00:00.000Z');
+    const d2 = new Date('2025-06-01T00:00:00.000Z');
+    await TestModel.create([{ val: 1 }, { val: 10 }, { val: d1 }, { val: d2 }]);
+
+    const gtDate = await TestModel.find({ val: { $gt: 'prefix:2025-05-15T00:00:00.000Z' } });
+    assert.deepStrictEqual(gtDate.map(d => d.val.valueOf()), [d2.valueOf()]);
+
+    const gteNum = await TestModel.find({ val: { $gte: 'prefix:10' } });
+    assert.deepStrictEqual(gteNum.map(d => d.val), [10]);
+
+    const mixedIn = await TestModel.find({ val: { $in: [1, 'prefix:2025-06-01T00:00:00.000Z'] } });
+    assert.strictEqual(mixedIn.length, 2);
+
+    await assert.rejects(
+      TestModel.find({ val: { $gt: 'not-a-number-or-date' } }),
+      err => err instanceof mongoose.Error.CastError
+    );
+
+    await assert.rejects(
+      TestModel.find({ val: { $regex: /^abc/ } }),
+      /Can't use \$regex/
+    );
+  });
+
+  it('supports $size on union containing an array type', async function() {
+    const schema = new Schema({
+      test: {
+        type: 'Union',
+        of: [[String], Number]
+      }
+    });
+    const TestModel = db.model('Test', schema);
+
+    await TestModel.create([{ test: ['a', 'b'] }, { test: ['a'] }, { test: 2 }]);
+    const res = await TestModel.find({ test: { $size: '2' } });
+    assert.strictEqual(res.length, 1);
+    assert.deepStrictEqual(res[0].test, ['a', 'b']);
+  });
 });

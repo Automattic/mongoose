@@ -59,6 +59,23 @@ function useRawDoc(doc: RawUserDocument) {
 
 ```
 
+If you already have a `Schema` instance, use `InferRawDocTypeFromSchema` to infer its raw document type directly.
+Unlike `InferRawDocType`, this helper takes the type of the schema instance rather than the type of the schema definition object.
+
+```ts
+import { Schema, InferRawDocTypeFromSchema, model } from 'mongoose';
+
+const schema = new Schema({
+  name: { type: String, required: true },
+  avatar: String
+});
+
+type RawUserDocument = InferRawDocTypeFromSchema<typeof schema>;
+
+const UserModel = model('User', schema);
+const rawUser: RawUserDocument = new UserModel({ name: 'test' }).toObject();
+```
+
 If automatic type inference doesn't work for you, you can always fall back to document interface definitions.
 
 ## Separate document interface definition

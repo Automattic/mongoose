@@ -2034,6 +2034,86 @@ describe('Map', function() {
     assert.deepStrictEqual(doc.tags.get('c'), ['cherry']);
   });
 
+  describe('save() with document arrays and maps underneath maps', function() {
+    let calls;
+    let itemSchema;
+
+    beforeEach(function() {
+      calls = [];
+      itemSchema = new Schema({ qty: Number }, { timestamps: true });
+      itemSchema.pre('save', function() {
+        calls.push('pre');
+      });
+      itemSchema.post('save', function() {
+        calls.push('post');
+      });
+    });
+
+    it('runs save hooks, sets timestamps, and saves later changes to map of document arrays', async function() {
+      const Test = db.model('Test', new Schema({ lists: { type: Map, of: [itemSchema] } }));
+
+      const doc = await Test.create({ lists: { a: [{ qty: 1 }] } });
+      assert.deepStrictEqual(calls, ['pre', 'post']);
+      assert.ok(doc.lists.get('a')[0].createdAt);
+      assert.strictEqual(doc.lists.get('a')[0].isNew, false);
+
+      doc.lists.get('a')[0].qty = 2;
+      assert.ok(doc.isModified('lists.a.0.qty'));
+      await doc.save();
+
+      const fromDb = await Test.findById(doc._id).orFail();
+      assert.strictEqual(fromDb.lists.get('a')[0].qty, 2);
+    });
+
+    it('runs save hooks and saves later changes to maps of maps', async function() {
+      const Test = db.model('Test', new Schema({
+        subdocs: { type: Map, of: { type: Map, of: itemSchema } },
+        arrays: { type: Map, of: { type: Map, of: [itemSchema] } }
+      }));
+
+      const doc = await Test.create({ subdocs: { a: { b: { qty: 1 } } }, arrays: { a: { b: [{ qty: 1 }] } } });
+      assert.deepStrictEqual(calls, ['pre', 'pre', 'post', 'post']);
+
+      doc.subdocs.get('a').get('b').qty = 2;
+      doc.arrays.get('a').get('b')[0].qty = 3;
+      await doc.save();
+
+      const fromDb = await Test.findById(doc._id).orFail();
+      assert.strictEqual(fromDb.subdocs.get('a').get('b').qty, 2);
+      assert.strictEqual(fromDb.arrays.get('a').get('b')[0].qty, 3);
+    });
+
+    it('runs save hooks once per subdocument with cloned schemas and discriminators', async function() {
+      const schema = new Schema({
+        subdocs: { type: Map, of: itemSchema },
+        arrays: { type: Map, of: [itemSchema] }
+      });
+      const Cloned = db.model('Test', schema.clone());
+      const Child = db.model('Test1', schema).discriminator('Test2', new Schema({ name: String }));
+
+      for (const Model of [Cloned, Child]) {
+        for (const obj of [{ subdocs: { a: { qty: 1 } } }, { arrays: { a: [{ qty: 1 }] } }]) {
+          calls = [];
+          await Model.create(obj);
+          assert.deepStrictEqual(calls, ['pre', 'post']);
+        }
+      }
+    });
+
+    it('does not call lean transform with undefined', async function() {
+      const Test = db.model('Test', new Schema({
+        subdocs: { type: Map, of: itemSchema },
+        arrays: { type: Map, of: [itemSchema] }
+      }));
+      await Test.create({ subdocs: { a: { qty: 1 } }, arrays: { a: [{ qty: 1 }] } });
+
+      const args = [];
+      await Test.find().lean({ transform: doc => { args.push(doc); return doc; } });
+      assert.ok(args.length > 0);
+      assert.ok(args.every(arg => arg != null));
+    });
+  });
+
   describe('nested map subdocuments loaded via init() (gh-15957) (gh-15969)', function() {
     it('fails validation for invalid data (gh-15957)', async function() {
       // Arrange

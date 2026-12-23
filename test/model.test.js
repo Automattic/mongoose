@@ -9026,6 +9026,41 @@ describe('Model', function() {
         }]
       });
     });
+
+    it('applies defaults to map values without adding a "$*" key', function() {
+      const subSchema = mongoose.Schema({
+        _id: false,
+        test: { type: String, default: 'subdoc default' },
+        other: String
+      });
+      const Test = db.model('Test', mongoose.Schema({
+        _id: false,
+        nums: { type: Map, of: { type: Number, default: 0 } },
+        subdocs: { type: Map, of: subSchema },
+        docArrs: { type: Map, of: [subSchema] },
+        nestedMaps: { type: Map, of: { type: Map, of: subSchema } },
+        withDefault: { type: Map, of: Number, default: () => ({ x: 1 }) }
+      }));
+
+      assert.deepStrictEqual(Test.applyDefaults({}), { withDefault: { x: 1 } });
+
+      const obj = Test.applyDefaults({
+        nums: { a: 5 },
+        subdocs: { k: { other: 'test' } },
+        docArrs: { k: [{}] },
+        nestedMaps: { k: { k2: {} } }
+      });
+      assert.deepStrictEqual(obj, {
+        nums: { a: 5 },
+        subdocs: { k: { other: 'test', test: 'subdoc default' } },
+        docArrs: { k: [{ test: 'subdoc default' }] },
+        nestedMaps: { k: { k2: { test: 'subdoc default' } } },
+        withDefault: { x: 1 }
+      });
+
+      const fromMap = Test.applyDefaults({ subdocs: new Map([['k', {}]]) });
+      assert.deepStrictEqual(fromMap.subdocs.get('k'), { test: 'subdoc default' });
+    });
   });
 
   describe('castObject() (gh-11945)', function() {

@@ -1447,6 +1447,18 @@ describe('types array', function() {
       assert.equal(m.x[3], 1);
 
     });
+
+    it('returns the same array so chained calls still cast values (gh-16888)', function() {
+      const M = db.model('Test', new Schema({ x: [Number] }));
+      const m = new M({ x: [3, 1, 2] });
+
+      const sorted = m.x.sort();
+
+      assert.strictEqual(sorted, m.x);
+      assert.ok(sorted.isMongooseArray);
+      assert.deepStrictEqual(m.x.toObject(), [1, 2, 3]);
+      assert.throws(() => sorted.push('not a number'), /Cast to Number failed/);
+    });
   });
 
   describe('set()', function() {

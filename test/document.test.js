@@ -12078,6 +12078,80 @@ describe('document', function() {
         assert.equal(res.counter, 5);
       });
 
+      it('does not repeat an increment that was already saved', async function() {
+        const doc = await Test.create({ counter: 10 });
+
+        doc.$inc('counter', 2);
+        await doc.save();
+        doc.$inc('counter', 3);
+        assert.deepStrictEqual(doc.getChanges(), { $inc: { counter: 3 } });
+        await doc.save();
+
+        assert.equal(doc.counter, 15);
+        const res = await Test.findById(doc);
+        assert.equal(res.counter, 15);
+
+        doc.markModified('counter');
+        assert.deepStrictEqual(doc.getChanges(), { $set: { counter: 15 } });
+      });
+
+      it('keeps the increment if save() fails', async function() {
+        const doc = await Test.create({ counter: 10 });
+        doc.$inc('counter', 2);
+
+        const stub = sinon.stub(Test.collection, 'updateOne').rejects(new Error('Oops!'));
+        await assert.rejects(doc.save(), /Oops!/).finally(() => stub.restore());
+
+        doc.$inc('counter', 3);
+        assert.deepStrictEqual(doc.getChanges(), { $inc: { counter: 5 } });
+        await doc.save();
+
+        const res = await Test.findById(doc);
+        assert.equal(res.counter, 15);
+      });
+
+      it('keeps both increments if $inc() is called while a failing save() is pending', async function() {
+        const doc = await Test.create({ counter: 10 });
+        doc.$inc('counter', 2);
+
+        const stub = sinon.stub(Test.collection, 'updateOne').callsFake(async() => {
+          doc.$inc('counter', 3);
+          throw new Error('Oops!');
+        });
+        await assert.rejects(doc.save(), /Oops!/).finally(() => stub.restore());
+
+        assert.deepStrictEqual(doc.getChanges(), { $inc: { counter: 5 } });
+        await doc.save();
+
+        const res = await Test.findById(doc);
+        assert.equal(res.counter, 15);
+      });
+
+      it('keeps the $set if $inc() is called while a failing save() is pending', async function() {
+        const doc = await Test.create({ counter: 10 });
+        doc.counter = 3;
+
+        const stub = sinon.stub(Test.collection, 'updateOne').callsFake(async() => {
+          doc.$inc('counter', 2);
+          throw new Error('Oops!');
+        });
+        await assert.rejects(doc.save(), /Oops!/).finally(() => stub.restore());
+
+        assert.deepStrictEqual(doc.getChanges(), { $set: { counter: 5 } });
+      });
+
+      it('treats as a $set if $inc after set', async function() {
+        const doc = await Test.create({ counter: 10 });
+
+        doc.counter = 3;
+        doc.$inc('counter', 2);
+        assert.deepStrictEqual(doc.getChanges(), { $set: { counter: 5 } });
+        await doc.save();
+
+        const res = await Test.findById(doc);
+        assert.equal(res.counter, 5);
+      });
+
       it('tries to cast to number', async function() {
         await Test.create({ counter: 0 });
         const doc = await Test.findOne();

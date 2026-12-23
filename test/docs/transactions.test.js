@@ -740,6 +740,51 @@ describe('transactions', function() {
     assert.equal(i, 3);
   });
 
+  it('transaction() keeps increments from every save() between retries', async function() {
+    db.deleteModel(/Test/);
+    const Test = db.model('Test', Schema({ counter: Number }));
+
+    await Test.createCollection();
+    await Test.deleteMany({});
+
+    const doc = await Test.create({ counter: 10 });
+    let i = 0;
+    await db.transaction(async(session) => {
+      doc.$inc('counter', 2);
+      await doc.save({ session });
+      doc.$inc('counter', 3);
+      await doc.save({ session });
+      if (++i < 2) {
+        throw new mongoose.mongo.MongoServerError({
+          errorLabels: ['TransientTransactionError']
+        });
+      }
+    });
+
+    assert.equal(i, 2);
+    const fromDb = await Test.findById(doc._id);
+    assert.equal(fromDb.counter, doc.counter);
+  });
+
+  it('transaction() keeps a $set if the path is incremented in a later save()', async function() {
+    db.deleteModel(/Test/);
+    const Test = db.model('Test', Schema({ counter: Number }));
+
+    await Test.createCollection();
+    await Test.deleteMany({});
+
+    const doc = await Test.create({ counter: 10 });
+    await assert.rejects(db.transaction(async(session) => {
+      doc.counter = 3;
+      await doc.save({ session });
+      doc.$inc('counter', 2);
+      await doc.save({ session });
+      throw new Error('Oops!');
+    }), /Oops!/);
+
+    assert.deepStrictEqual(doc.getChanges(), { $set: { counter: 5 } });
+  });
+
   it('transaction() avoids duplicating atomic operations (gh-14848)', async function() {
     db.deleteModel(/Test/);
     const subItemSchema = new mongoose.Schema(

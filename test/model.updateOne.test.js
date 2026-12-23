@@ -2790,6 +2790,67 @@ describe('model: updateOne: ', function() {
     assert.equal(docs[1].arr.length, 1);
   });
 
+  describe('$pull with paths that are not in the schema and global `strictQuery`', function() {
+    let m;
+    let Model;
+
+    beforeEach(async function() {
+      m = new mongoose.Mongoose();
+      await m.connect(start.uri);
+
+      const eventSchema = new m.Schema({ at: Number }, { _id: false, discriminatorKey: 'kind' });
+      const schema = new m.Schema({
+        items: [new m.Schema({ sku: String, qty: Number }, { _id: false })],
+        events: [eventSchema]
+      });
+      schema.path('events').discriminator('Click', new m.Schema({ element: String }, { _id: false }));
+      Model = m.model('Test', schema);
+
+      await Model.deleteMany({});
+      await Model.create({
+        items: [{ sku: 'a', qty: 1 }, { sku: 'b', qty: 2 }],
+        events: [{ kind: 'Click', at: 1, element: 'x' }, { kind: 'Click', at: 2, element: 'y' }]
+      });
+    });
+
+    afterEach(() => m.disconnect());
+
+    it('does not remove elements that do not match when `strictQuery` is true', async function() {
+      m.set('strictQuery', true);
+
+      for (const condition of [
+        { notInSchema: 'a' },
+        { sku: 'a', notInSchema: 'a' },
+        { 'notInSchema.nested': 'a' },
+        { $or: [{ notInSchema: 'a' }] }
+      ]) {
+        await Model.updateOne({}, { $pull: { items: condition } });
+        const doc = await Model.findOne().lean().orFail();
+        assert.deepStrictEqual(doc.items, [{ sku: 'a', qty: 1 }, { sku: 'b', qty: 2 }]);
+      }
+    });
+
+    it('pulls by a path that is only in an embedded discriminator when `strictQuery` is true', async function() {
+      m.set('strictQuery', true);
+
+      const doc = await Model.findOneAndUpdate(
+        {},
+        { $pull: { events: { element: 'x' } } },
+        { returnDocument: 'after' }
+      ).lean().orFail();
+      assert.deepStrictEqual(doc.events, [{ kind: 'Click', at: 2, element: 'y' }]);
+    });
+
+    it('still throws when `strictQuery` is "throw"', async function() {
+      m.set('strictQuery', 'throw');
+
+      await assert.rejects(
+        Model.updateOne({}, { $pull: { items: { notInSchema: 'a' } } }),
+        { name: 'StrictModeError' }
+      );
+    });
+  });
+
   it('update embedded discriminator path if key in $elemMatch (gh-8063)', async function() {
     const slideSchema = new Schema({
       type: { type: String },

@@ -9026,6 +9026,23 @@ describe('Model', function() {
         }]
       });
     });
+
+    it('applies defaults to map values without adding a $* key (gh-16874)', function() {
+      const Test = db.model('Test', new Schema({
+        _id: false,
+        nums: { type: Map, of: { type: Number, default: 0 } },
+        subdocs: {
+          type: Map,
+          of: new Schema({ _id: false, test: { type: String, default: 'x' }, other: String })
+        }
+      }));
+
+      assert.deepStrictEqual(Test.applyDefaults({}), {});
+      assert.deepStrictEqual(
+        Test.applyDefaults({ nums: { a: 5 }, subdocs: { k: { other: 'y' } } }),
+        { nums: { a: 5 }, subdocs: { k: { other: 'y', test: 'x' } } }
+      );
+    });
   });
 
   describe('castObject() (gh-11945)', function() {

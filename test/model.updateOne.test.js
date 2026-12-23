@@ -913,6 +913,61 @@ describe('model: updateOne:', function() {
       assert.ok(error.errors['toppings.0.name']);
     });
 
+    it('calls $push and $addToSet validators with the query as `this`', async function() {
+      const schema = new Schema({
+        domain: String,
+        emails: [{
+          type: String,
+          validate: function(v) {
+            return v.endsWith('@' + this.get('domain'));
+          }
+        }],
+        members: {
+          type: [{ name: String }],
+          validate: function() {
+            return this instanceof mongoose.Query;
+          }
+        }
+      });
+      const Team = db.model('Test', schema);
+      await Team.collection.insertOne({ domain: 'a.com' });
+
+      const updateOptions = { runValidators: true };
+      for (const op of ['$push', '$addToSet']) {
+        await Team.updateOne({}, { domain: 'a.com', [op]: { emails: op + '@a.com', members: { name: op } } }, updateOptions);
+
+        const error = await Team.updateOne({}, { domain: 'a.com', [op]: { emails: 'x@b.com' } }, updateOptions).then(() => null, err => err);
+        assert.equal(error.errors['emails'].message, 'Validator failed for path `emails` with value `x@b.com`');
+      }
+
+      const { emails, members } = await Team.findOne().lean();
+      assert.deepEqual(emails, ['$push@a.com', '$addToSet@a.com']);
+      assert.deepEqual(members.map(member => member.name), ['$push', '$addToSet']);
+    });
+
+    it('allows $push to a path that is not in the schema with `strict: false`', async function() {
+      const Test = db.model('Test', new Schema({ name: String }, { strict: false }));
+      await Test.collection.insertOne({ name: 'foo' });
+
+      await Test.updateOne({}, { $push: { tags: 'bar' } }, { runValidators: true });
+
+      const { tags } = await Test.findOne().lean();
+      assert.deepEqual(tags, ['bar']);
+    });
+
+    it('allows $push to a path that is only in an embedded discriminator', async function() {
+      const eventSchema = new Schema({ name: String }, { discriminatorKey: 'kind' });
+      const schema = new Schema({ events: [eventSchema] });
+      schema.path('events').discriminator('Purchase', new Schema({ products: [String] }));
+      const Test = db.model('Test', schema);
+      await Test.create({ events: [{ kind: 'Purchase', products: ['foo'] }] });
+
+      await Test.updateOne({ 'events.kind': 'Purchase' }, { $push: { 'events.$.products': 'bar' } }, { runValidators: true });
+
+      const { events } = await Test.findOne().lean();
+      assert.deepEqual(events[0].products, ['foo', 'bar']);
+    });
+
     it('validators handle arrayFilters (gh-7536)', function() {
       const s = new Schema({
         toppings: [{ name: { type: String, enum: ['bacon', 'cheese'] } }]

@@ -920,6 +920,39 @@ describe('timestamps', function() {
     assert.ok(point.updatedAt);
   });
 
+  it('updates parent timestamps when using $push on a filtered nested array (gh-8809)', async function() {
+    const initialTime = new Date('2020-01-01T00:00:00Z');
+    const pushTime = new Date('2020-01-02T00:00:00Z');
+    let now = initialTime;
+    const options = { timestamps: { currentTime: () => now } };
+    const sceneSchema = new Schema({ title: String }, options);
+    const lessonSchema = new Schema({ name: String, scenes: [sceneSchema] }, options);
+    const unitSchema = new Schema({ lessons: [lessonSchema] }, options);
+    const Course = db.model('Test', new Schema({ units: [unitSchema] }, options));
+
+    const course = await Course.create({ units: [{ lessons: [{ name: 'intro' }, { name: 'outro' }] }] });
+    now = pushTime;
+    await Course.updateOne(
+      { _id: course._id },
+      { $push: { 'units.$[].lessons.$[lesson].scenes': { $each: [{ title: 'new scene' }] } } },
+      { arrayFilters: [{ 'lesson.name': 'intro' }] }
+    );
+
+    const saved = await Course.findById(course._id).lean();
+    const [unit] = saved.units;
+    const [intro, outro] = unit.lessons;
+    assert.deepStrictEqual(saved.updatedAt, pushTime);
+    assert.strictEqual(intro.scenes.length, 1);
+    assert.deepStrictEqual(intro.scenes[0].createdAt, pushTime);
+    assert.deepStrictEqual(intro.scenes[0].updatedAt, pushTime);
+    assert.strictEqual(outro.scenes.length, 0);
+    assert.deepStrictEqual(outro.updatedAt, initialTime);
+    assert.deepStrictEqual(
+      { unit: unit.updatedAt, lesson: intro.updatedAt },
+      { unit: pushTime, lesson: pushTime }
+    );
+  });
+
   it('sets createdAt when creating new single nested subdoc (gh-11603)', async function() {
     const childSchema = new mongoose.Schema(
       { name: String },

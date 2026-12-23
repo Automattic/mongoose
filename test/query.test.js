@@ -5614,3 +5614,10 @@ describe('Query', function() {
     });
   });
 });
+
+describe('Query#centerSphere()', function() {
+  it('returns the query for chaining', function() {
+    const query = new (require('../lib/query'))().where('loc').within();
+    assert.strictEqual(query.centerSphere({ center: [50, 50], radius: 10 }), query);
+  });
+});

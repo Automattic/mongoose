@@ -157,6 +157,32 @@ describe('cast: ', function() {
     });
   });
 
+  describe('$mod', function() {
+    it('casts the divisor and remainder for int32, double and bigint paths', function() {
+      for (const type of ['Int32', 'Double', 'BigInt']) {
+        const schema = new Schema({ x: type });
+        assert.deepEqual(cast(schema, { x: { $mod: ['4', 1] } }),
+          { x: { $mod: [4, 1] } }, type);
+      }
+    });
+
+    it('throws when the divisor is not a number', function() {
+      const schema = new Schema({ x: 'Int32' });
+      assert.throws(function() {
+        cast(schema, { x: { $mod: ['four', 1] } });
+      }, /Cast to Number failed/);
+    });
+
+    it('casts the same way as for Number paths', function() {
+      const expected = cast(new Schema({ x: Number }), { x: { $mod: ['', '1'] } });
+      assert.deepEqual(expected, { x: { $mod: [null, 1] } });
+      for (const type of ['Int32', 'Double', 'BigInt']) {
+        const schema = new Schema({ x: type });
+        assert.deepEqual(cast(schema, { x: { $mod: ['', '1'] } }), expected, type);
+      }
+    });
+  });
+
   describe('$expr', function() {
     it('does not get filtered out (gh-10662)', function() {
       const schema = new Schema({ spent: Number, budget: Number });

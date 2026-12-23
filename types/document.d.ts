@@ -65,12 +65,19 @@ declare module 'mongoose' {
      */
     $inc(path: string | string[], val?: number): this;
 
+    /** Alias for `init()`. */
+    $init(obj: AnyObject, opts?: AnyObject): this;
+
     /**
      * Returns true if the given path is nullish or only contains empty objects.
      * Useful for determining whether this subdoc will get stripped out by the
      * [minimize option](/docs/guide.html#minimize).
      */
     $isEmpty(path: string): boolean;
+
+    /** Alias for `isModified()`. */
+    $isModified<T extends keyof DocType>(path?: T | Array<T>, options?: { ignoreAtomics?: boolean } | null): boolean;
+    $isModified(path?: string | Array<string>, options?: { ignoreAtomics?: boolean } | null): boolean;
 
     /** Checks if a path is invalid */
     $isValid(path: string): boolean;
@@ -91,9 +98,12 @@ declare module 'mongoose' {
 
     /**
      * A string containing the current operation that Mongoose is executing
-     * on this document. Can be `null`, `'save'`, `'validate'`, or `'remove'`.
+     * on this document. Can be `null`, `'save'`, or `'validate'`.
      */
-    $op: 'save' | 'validate' | 'remove' | null;
+    $op: 'save' | 'validate' | null;
+
+    /** Alias for `populated()`. */
+    $populated(path: string): any;
 
     /**
      * Restore this document's change tracking state to the given snapshot.
@@ -109,9 +119,21 @@ declare module 'mongoose' {
      */
     $session(session?: ClientSession | null): ClientSession | null;
 
+    /**
+     * Getter/setter around whether this document will apply timestamps by
+     * default when using `save()` and `bulkSave()`.
+     */
+    $timestamps(): boolean | SchemaTimestampsConfig | undefined;
+    $timestamps(value: boolean | null): this;
+
     /** Alias for `set()`, used internally to avoid conflicts */
     $set(path: string | Record<string, any>, val: any, options?: DocumentSetOptions): this;
     $set(value: string | Record<string, any>): this;
+
+    /** Alias for `validate()`. */
+    $validate<T extends keyof DocType>(pathsToValidate?: T | T[], options?: Omit<ValidateOptions, 'pathsToSkip'> & AnyObject): Promise<void>;
+    $validate(pathsToValidate?: pathsToValidate, options?: Omit<ValidateOptions, 'pathsToSkip'> & AnyObject): Promise<void>;
+    $validate(options: ValidateOptions): Promise<void>;
 
     /** Set this property to add additional query filters when Mongoose saves this document and `isNew` is false. */
     $where: Record<string, unknown>;

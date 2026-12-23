@@ -14,7 +14,6 @@ declare module 'mongoose' {
     { [K in keyof TStaticMethods]: OmitThisParameter<TStaticMethods[K]> } & ThisType<TModelType>
   >;
 
-  type TypeKeyBaseType = string;
 
   type DefaultTypeKey = 'type';
   interface SchemaOptions<
@@ -147,8 +146,6 @@ declare module 'mongoose' {
     readConcern?: { level: 'local' | 'available' | 'majority' | 'snapshot' | 'linearizable' }
     /** Allows setting write concern at the schema level. */
     writeConcern?: WriteConcern;
-    /** defaults to true. */
-    safe?: boolean | { w?: number | string; wtimeout?: number; j?: boolean };
     /**
      * The shardKey option is used when we have a sharded MongoDB architecture. Each sharded collection is
      * given a shard key which must be present in all insert/update operations. We just need to set this
@@ -217,13 +214,6 @@ declare module 'mongoose' {
      * For subdocuments, include this on the parent document using the fully qualified path.
      */
     skipVersioning?: { [key: string]: boolean; };
-    /**
-     * Validation errors in a single nested schema are reported
-     * both on the child and on the parent schema.
-     * Set storeSubdocValidationError to false on the child schema
-     * to make Mongoose only report the parent error.
-     */
-    storeSubdocValidationError?: boolean;
     /**
      * The timestamps option tells mongoose to assign createdAt and updatedAt fields to your schema. The type
      * assigned is Date. By default, the names of the fields are createdAt and updatedAt. Customize the

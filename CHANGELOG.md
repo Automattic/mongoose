@@ -1,3 +1,70 @@
+9.13.6 / 2026-12-15
+===================
+ * perf(document): avoid exponential recursion in isDirectModified() for deeply nested paths #16832 #16827 [mayur-dhavan](https://github.com/mayur-dhavan)
+ * perf: faster isPOJO check, avoid requiring POJO for certain option calls where generic object is a better check #16842
+ * fix(setDefaultsOnInsert): apply sibling defaults for dotted filter paths #16835 #16834 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix: handle $and, $or, $nor, $_internalSchemaXor + $in in setDefaultsOnInsert filter handling #16843 #16835
+ * fix(query): don't treat _id: 1 as inclusive projection, handle _id: 1 with $elemMatch and minus paths #16825 #16804
+ * fix(schema): support $gt/$gte/$lt/$lte and inherit query conditional handlers on UUID #16830 [vincentKiee](https://github.com/vincentKiee)
+ * fix(populate): throw readable error when inclusive projection leaves out refPath #16826 [lumpen-mya](https://github.com/lumpen-mya)
+ * fix(connection): record model lookup failures in bulkWrite results #16807 #16806 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix(model): keep _id in hydrate() projections like MongoDB does #16803 [yuyongyan29-dev](https://github.com/yuyongyan29-dev)
+ * chore: use github vulnerability reporting and include scope to reduce false positive reports #16841 [katzj](https://github.com/katzj)
+ * docs(schematypes): fix shadowed Number in alias example and UUID example for Mongoose 9 [imeerkhurram](https://github.com/imeerkhurram)
+ * docs: make the id getter examples runnable together #16838 [Alind1007](https://github.com/Alind1007)
+
+8.24.15 / 2026-12-15
+====================
+ * perf(document): avoid exponential recursion in isDirectModified() for deeply nested paths #16832 #16827 [mayur-dhavan](https://github.com/mayur-dhavan)
+ * perf(subdocument): check isNew before isDirectModified() in markModified() #16828 #16827 #16743 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+
+8.24.14 / 2026-12-14
+====================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just `__proto__`
+
+9.13.5 / 2026-12-14
+===================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just __proto__
+
+9.13.4 / 2026-12-09
+===================
+ * fix(schema): treat enum(null) as adding null to enum values for backwards compatibility #16820 #16812
+ * fix(document): skip save() if skipMiddlewareFunction is thrown from pre('save') and avoid skipMiddlewareFunction in pre('validate') skipping save #16821 #16819 #16818
+ * fix(validation): handle pending validators after a synchronous failure #16809 #16808 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * types: add Document.prototype.$timestamps() and Connection.prototype.removeDb() #16822 [vansharora21](https://github.com/vansharora21)
+ * types: add missing Model.namespace(), Aggregate#out(), Query#isPathSelectedInclusive(), SchemaType#castFunction() and #doValidate() #16823 [vansharora21](https://github.com/vansharora21)
+
+8.24.13 / 2026-12-08
+====================
+ * fix: avoid special properties in aggregate and query setOptions logic
+ * types(document): add missing typings for $init(), $isModified(), $populated() and $validate() #16791 [akashdeep62992-star](https://github.com/akashdeep62992-star)
+
+9.13.3 / 2026-12-08
+===================
+ * perf(document): skip $isModified() when setting nested paths without a prior value #16790 #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)
+ * fix: avoid special properties in aggregate and query setOptions logic
+ * fix(query): run transforms once for findOneAndUpdate, findOneAndReplace and findOneAndDelete #16772 #16770 #14240 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(document): skip iterating through buffers when validating underneath document array with includeChildren set #16802 #16765
+ * fix(query): apply lean transform on find() with populate #16799 #16798 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(model): don't inherit the parent's init promise in __subclass() #16797 #16796 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(connection+model): clear and re-run init on subclassed models #16800 #16797
+ * fix(schema): make UUID paths use the checkRequired() override #16792 [JohanesPeterV](https://github.com/JohanesPeterV)
+ * fix: treat objects with a null prototype as plain objects #16764 [AlgoWanderer](https://github.com/AlgoWanderer)
+ * fix(model): don't overwrite custom timestamp paths in insertMany() when timestamps option is set #16817 [bhargavjoshi1237](https://github.com/bhargavjoshi1237)
+
+9.13.2 / 2026-12-02
+===================
+ * perf(document): avoid per-path work in validate() and $set() on wide schemas #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)
+ * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(schema): cast nested primitive array cells with arrayFilters after the parent path is cached #16758 [phatstraws](https://github.com/phatstraws)
+ * types: allow string[] projection for ProjectionType to avoid compiler perf regression #16782 #16777 #16776
+ * types(query): avoid wrapping lean<T[]>() result in a second array on later lean() calls #16773 #16771 #16523 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * docs: remove next() from pre middleware examples in subdocs and populate guides #16780 [PRIMITIFA](https://github.com/PRIMITIFA)
+ * docs(queries): remove findByIdAndRemove() from the list of query helpers [PRIMITIFA](https://github.com/PRIMITIFA)
+ * test: cover discriminator filters in bulkWrite deleteMany and multi-value $in #16775 [Trenyx](https://github.com/Trenyx)
+
 8.24.12 / 2026-12-01
 ====================
  * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)

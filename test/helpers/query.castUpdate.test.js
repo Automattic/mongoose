@@ -5,6 +5,14 @@ const assert = require('assert');
 const castUpdate = require('../../lib/helpers/query/castUpdate');
 
 describe('castUpdate', function() {
+  it('casts nested paths set to objects with a null prototype', function() {
+    const schema = new Schema({ nested: { num: Number } });
+    const obj = { $set: { nested: Object.assign(Object.create(null), { num: '42', notInSchema: 1 }) } };
+
+    const res = castUpdate(schema, obj);
+    assert.deepStrictEqual(res, { $set: { nested: Object.assign(Object.create(null), { num: 42 }) } });
+  });
+
   it('avoids adding `$each` if `$addToSet` on mixed array (gh-11284)', function() {
     const schema = new Schema({ test: [] });
     const obj = { $addToSet: { test: [1, 2, 3] } };

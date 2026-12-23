@@ -37,14 +37,6 @@ declare module 'mongoose' {
     options: AggregateOptions;
 
     /**
-     * Sets an option on this aggregation. This function will be deprecated in a
-     * future release.
-     *
-     * @deprecated
-     */
-    addCursorFlag(flag: CursorFlag, value: boolean): this;
-
-    /**
      * Appends a new $addFields operator to this aggregate pipeline.
      * Requires MongoDB v3.4+ to work
      */
@@ -164,6 +156,9 @@ declare module 'mongoose' {
 
     /** Lets you set arbitrary options, for middlewares or plugins. */
     option(value: AggregateOptions): this;
+
+    /** Appends a new $out operator to this aggregate pipeline. */
+    out(arg: PipelineStage.Out['$out']): this;
 
     /** Appends new custom $sample operator to this aggregate pipeline. */
     sample(arg: PipelineStage.Sample['$sample']['size']): this;

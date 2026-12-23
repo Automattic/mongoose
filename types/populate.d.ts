@@ -5,7 +5,7 @@ declare module 'mongoose' {
    */
   type PopulatedDoc<
     PopulatedType,
-    RawId extends RefType = (PopulatedType extends { _id?: RefType; } ? NonNullable<PopulatedType['_id']> : Types.ObjectId) | undefined
+    RawId = (PopulatedType extends { _id?: RefType; } ? NonNullable<PopulatedType['_id']> : Types.ObjectId) | undefined
   > = PopulatedType | RawId;
 
   const mongoosePopulatedDocumentMarker: unique symbol;
@@ -36,16 +36,6 @@ declare module 'mongoose' {
       depopulated: DepopulatedRawDocType
     }
   };
-
-  type ResolvePopulatedRawDocType<
-    ThisType,
-    FallbackRawDocType,
-    O = never
-  > = ThisType extends PopulatedDocumentMarker<infer PopulatedRawDocType, infer DepopulatedRawDocType>
-    ? O extends { depopulate: true }
-      ? DepopulatedRawDocType
-      : PopulatedRawDocType
-    : FallbackRawDocType;
 
   type PopulateDocumentResult<
     Doc,

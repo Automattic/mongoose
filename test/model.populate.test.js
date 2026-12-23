@@ -2811,6 +2811,29 @@ describe('model: populate:', function() {
       }
       assert.ok(threw);
     });
+
+    it('readable error with refPath left out of an inclusive projection', async function() {
+      const offerSchema = new Schema({
+        text: String,
+        city: String,
+        formData: {
+          type: mongoose.Schema.Types.ObjectId,
+          refPath: 'city'
+        }
+      });
+
+      const Offer = db.model('Test', offerSchema);
+
+      await Offer.create({
+        text: 'special discount',
+        city: 'New York',
+        formData: new mongoose.Types.ObjectId()
+      });
+
+      const err = await Offer.findOne().populate('formData').select('text formData').then(() => null, err => err);
+      assert.ok(err);
+      assert.ok(err.message.includes('refPath `city` must not be excluded'), err.message);
+    });
   });
 
   it('strips out not-matched ids when populating a hydrated doc (gh-6435)', async function() {
@@ -11565,6 +11588,23 @@ describe('model: populate:', function() {
       doc.toObject().arr[0].testRef,
       { name: 'foo', prop: 'bar' }
     );
+  });
+
+  it('populates with `_id: 1` in an exclusive projection', async function() {
+    const Test2 = db.model('Test2', Schema({ name: String }));
+    const Test = db.model('Test', Schema({ name: String, secret: String, ref: { type: 'ObjectId', ref: 'Test2' } }));
+
+    const { _id } = await Test2.create({ name: 'foo' });
+    const test = await Test.create({ name: 'test', secret: 'bar', ref: _id });
+
+    const query = Test.findById(test._id).select({ secret: 0, _id: 1 }).populate('ref');
+    const doc = await query;
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.secret, undefined);
+    assert.strictEqual(doc.ref.name, 'foo');
+
+    assert.strictEqual(query.selectedInclusively(), false);
+    assert.strictEqual(query.selectedExclusively(), true);
   });
 
   it('calls setter on virtual populated path with populated doc (gh-14285)', async function() {

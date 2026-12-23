@@ -122,8 +122,8 @@ parseAllFiles();
 
 /**
  * @typedef {Object} PropContext
- * @property {boolean} [isStatic] Defines wheter the current property is a static property (not mutually exlusive with "isInstance")
- * @property {boolean} [isInstance] Defines wheter the current property is a instance property (not mutually exlusive with "isStatic")
+ * @property {boolean} [isStatic] Defines wheter the current property is a static property (not mutually exclusive with "isInstance")
+ * @property {boolean} [isInstance] Defines wheter the current property is a instance property (not mutually exclusive with "isStatic")
  * @property {boolean} [isFunction] Defines wheter the current property is meant to be a function
  * @property {string} [constructor] Defines the Constructor (or rather path) the current property is on
  * @property {boolean} [constructorWasUndefined] Defined wheter the "constructor" property was defined by "dox", but was set to "undefined"

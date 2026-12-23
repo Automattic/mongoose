@@ -253,7 +253,7 @@ declare module 'mongoose' {
     ? (A extends any ? (Omit<A, keyof U> & U) : never)[]
     : keyof U extends never
     ? T
-    : T extends any ? (Omit<T, keyof U> & U) : never;
+    : Omit<T, keyof U> & U;
 
   type MergeTypeKeys<T> = T extends unknown ? keyof T : never;
 

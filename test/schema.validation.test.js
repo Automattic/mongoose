@@ -19,6 +19,48 @@ const Mixed = SchemaTypes.Mixed;
 
 describe('schema', function() {
   describe('validation', function() {
+    describe('pending async validator when a later sync validator fails', function() {
+      let finishValidation;
+      let schema;
+
+      beforeEach(function() {
+        schema = new Schema({ name: String });
+        schema.path('name').validate(() => new Promise(resolve => {
+          finishValidation = resolve;
+        }), 'async failure');
+      });
+
+      it('handles async rejection when a regexp validator fails', async function() {
+        schema.path('name').validate(/^valid$/, 'sync failure');
+        const Model = mongoose.model('pending-validator-regexp', schema);
+
+        await assert.rejects(new Model({ name: 'invalid' }).validate(), /sync failure/);
+        finishValidation(false);
+        // Unhandled rejection from the async validator fails the test via test/common.js
+        await new Promise(resolve => setImmediate(resolve));
+      });
+
+      it('handles async rejection when a function validator returns false', async function() {
+        schema.path('name').validate(() => false, 'sync failure');
+        const Model = mongoose.model('pending-validator-function', schema);
+
+        await assert.rejects(new Model({ name: 'invalid' }).validate(), /sync failure/);
+        finishValidation(false);
+        // Unhandled rejection from the async validator fails the test via test/common.js
+        await new Promise(resolve => setImmediate(resolve));
+      });
+
+      it('handles async rejection when a message formatter throws', async function() {
+        schema.path('name').validate(() => false, () => { throw new Error('formatter failure'); });
+        const Model = mongoose.model('pending-validator-formatter', schema);
+
+        await assert.rejects(new Model({ name: 'invalid' }).validate(), /formatter failure/);
+        finishValidation(false);
+        // Unhandled rejection from the async validator fails the test via test/common.js
+        await new Promise(resolve => setImmediate(resolve));
+      });
+    });
+
     it('invalid arguments are rejected (1044)', function(done) {
       assert.throws(function() {
         new Schema({
@@ -45,6 +87,20 @@ describe('schema', function() {
       }, /Invalid validator/);
 
       done();
+    });
+
+    it('supports validator objects that are class instances', async function() {
+      class MyValidator {
+        constructor() {
+          this.validator = v => v !== 'invalid';
+          this.message = 'custom message';
+        }
+      }
+      const schema = new Schema({ name: { type: String, validate: new MyValidator() } });
+      const Test = mongoose.model('ClassInstanceValidator', schema);
+
+      const err = await new Test({ name: 'invalid' }).validate().then(() => null, err => err);
+      assert.equal(err.errors.name.message, 'custom message');
     });
 
     it('string enum', async function() {
@@ -221,21 +277,54 @@ describe('schema', function() {
       assert.equal(Test.path('str').validators.length, 3);
     });
 
-    it('enum(null) removes the enum validator like enum(false)', async function() {
+    it('allowNull(true) removes the allowNull validator of a cloned array or subdocument path', async function() {
+      const subSchema = new Schema({ name: String });
       const Test = new Schema({
-        state: { type: String, enum: ['a', 'b'] },
-        status: { type: Number, enum: [1, 2] }
+        tags: { type: [String], allowNull: false },
+        docs: { type: [subSchema], allowNull: false },
+        nested: { type: subSchema, allowNull: false }
       });
 
-      Test.path('state').enum(null);
-      Test.path('status').enum(null);
+      const Clone = Test.clone();
 
-      assert.deepStrictEqual(Test.path('state').enumValues, []);
-      assert.deepStrictEqual(Test.path('status').enumValues, []);
-      assert.equal(Test.path('state').validators.length, 0);
-      assert.equal(Test.path('status').validators.length, 0);
-      await Test.path('state').doValidate('zzz');
-      await Test.path('status').doValidate(42);
+      for (const path of ['tags', 'docs', 'nested']) {
+        Clone.path(path).allowNull(true);
+
+        const allowNullValidators = Clone.path(path).validators.filter(v => v.type === 'allowNull');
+        assert.equal(allowNullValidators.length, 0, path);
+        await Clone.path(path).doValidate(null);
+        await assert.rejects(Test.path(path).doValidate(null), ValidatorError);
+      }
+    });
+
+    it('enum: [null] allows only null rather than removing the enum (gh-16812)', async function() {
+      const Test = new Schema({
+        state: { type: String, enum: [null] },
+        status: { type: Number, enum: [null] }
+      });
+
+      assert.deepStrictEqual(Test.path('state').enumValues, [null]);
+      assert.deepStrictEqual(Test.path('status').enumValues, [null]);
+      await Test.path('state').doValidate(null);
+      await Test.path('status').doValidate(null);
+      await assert.rejects(Test.path('state').doValidate('zzz'), { kind: 'enum' });
+      await assert.rejects(Test.path('status').doValidate(42), { kind: 'enum' });
+    });
+
+    it('enum with null as the first value (gh-16812)', async function() {
+      const Test = new Schema({
+        state: { type: String, enum: [null, 'a', 'b'] },
+        status: { type: Number, enum: [null, 1, 2] }
+      });
+
+      assert.deepStrictEqual(Test.path('state').enumValues, [null, 'a', 'b']);
+      assert.deepStrictEqual(Test.path('status').enumValues, [null, 1, 2]);
+      await Test.path('state').doValidate(null);
+      await Test.path('state').doValidate('a');
+      await Test.path('status').doValidate(null);
+      await Test.path('status').doValidate(1);
+      await assert.rejects(Test.path('state').doValidate('zzz'), { kind: 'enum' });
+      await assert.rejects(Test.path('status').doValidate(42), { kind: 'enum' });
     });
 
     it('string regexp', async function() {
@@ -492,6 +581,26 @@ describe('schema', function() {
           await Loki.path('likes').doValidate(['cake']);
         } finally {
           mongoose.Schema.Types.Array.checkRequired(requiredOrig);
+        }
+      });
+
+      it('uuid required custom required', async function() {
+        const requiredOrig = mongoose.Schema.Types.UUID.checkRequired();
+        const nil = '00000000-0000-0000-0000-000000000000';
+        mongoose.Schema.Types.UUID.checkRequired(v => v != null && v.toString() !== nil);
+        try {
+          const schema = new Schema({
+            id: { type: 'UUID', required: true }
+          });
+
+          await assert.rejects(
+            schema.path('id').doValidate(nil),
+            ValidatorError
+          );
+
+          await schema.path('id').doValidate(uuidv4());
+        } finally {
+          mongoose.Schema.Types.UUID.checkRequired(requiredOrig);
         }
       });
 

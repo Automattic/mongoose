@@ -888,7 +888,7 @@ async function gh13142() {
 
     findOne<
       Projection extends ProjectionFields<Blog>,
-      Options extends QueryOptions<Blog>
+      Options extends QueryOptions
     >(
       filter: QueryFilter<mongoose.WithLevel1NestedPaths<Blog>>,
       projection: Projection,
@@ -1411,4 +1411,8 @@ async function nestedProjectionOnArraysAndSubdocs() {
   const excludedDynamicPath = await NestedProjectionModel.findOne({}, { [dynamicPath]: 0 as const }).orFail();
   expect(excludedDynamicPath).type.toHaveProperty('arr');
   expect(excludedDynamicPath).type.toHaveProperty('sub');
+}
+
+function queryIsPathSelectedInclusive() {
+  expect(Test.find().select('name').isPathSelectedInclusive('name')).type.toBe<boolean>();
 }

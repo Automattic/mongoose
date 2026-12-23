@@ -2359,8 +2359,8 @@ describe('model: findOneAndUpdate:', function() {
     assert.equal(err.path, 'accessories.0.additionals.0.k');
   });
 
-  describe('single-element arrays for scalar paths', function () {
-    it('casts a single-element array in $set', async function () {
+  describe('single-element arrays for scalar paths', function() {
+    it('casts a single-element array in $set', async function() {
       // Arrange
       const { User } = createTestContext();
       const user = await User.create({ name: 'before' });
@@ -2376,7 +2376,7 @@ describe('model: findOneAndUpdate:', function() {
       assert.strictEqual(updatedUser.name, 'after');
     });
 
-    it('rejects empty and multi-element arrays in $set', async function () {
+    it('rejects empty and multi-element arrays in $set', async function() {
       // Arrange
       const { User } = createTestContext();
       const invalidValues = [[], ['first', 'second']];

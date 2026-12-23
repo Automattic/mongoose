@@ -44,8 +44,6 @@ function connectionStates() {
   });
 
   m.syncIndexes().then(() => console.log('Synced indexes!'));
-
-  m.Promise = Promise;
 }
 function gh11478() {
   mongoose.set('allowDiskUse', false);

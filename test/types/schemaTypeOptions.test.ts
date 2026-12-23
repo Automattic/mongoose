@@ -11,7 +11,9 @@ import {
   Unpacked,
 
   BooleanSchemaDefinition,
+  BufferSchemaDefinition,
   DateSchemaDefinition,
+  MapSchemaDefinition,
   NumberSchemaDefinition,
   ObjectIdSchemaDefinition,
   StringSchemaDefinition
@@ -24,8 +26,8 @@ expect(new SchemaTypeOptions<boolean>().type).type.toBe<BooleanSchemaDefinition 
 expect(new SchemaTypeOptions<number>().type).type.toBe<NumberSchemaDefinition | undefined>();
 expect(new SchemaTypeOptions<Date>().type).type.toBe<DateSchemaDefinition | undefined>();
 expect(new SchemaTypeOptions<string>().type).type.toBe<StringSchemaDefinition | undefined>();
-expect(new SchemaTypeOptions<Map<any, any>>().type).type.toBe<SchemaDefinition<typeof Map> | undefined>();
-expect(new SchemaTypeOptions<Buffer>().type).type.toBe<SchemaDefinition<typeof Buffer> | undefined>();
+expect(new SchemaTypeOptions<Map<any, any>>().type).type.toBe<MapSchemaDefinition | undefined>();
+expect(new SchemaTypeOptions<Buffer>().type).type.toBe<BufferSchemaDefinition | undefined>();
 expect(new SchemaTypeOptions<Types.ObjectId>().type).type.toBe<ObjectIdSchemaDefinition | undefined>();
 expect(new SchemaTypeOptions<Types.ObjectId[]>().type).type.toBe<AnyArray<ObjectIdSchemaDefinition> | AnyArray<SchemaTypeOptions<ObjectId>> | undefined>();
 expect(new SchemaTypeOptions<object[]>().type).type.toBe<AnyArray<Schema<any, any, any>> | AnyArray<SchemaDefinition<Unpacked<object[]>>> | AnyArray<SchemaTypeOptions<Unpacked<object[]>>> | undefined>();

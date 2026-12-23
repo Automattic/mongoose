@@ -708,6 +708,20 @@ describe('document', function() {
   });
 
   describe('toObject', function() {
+    it('supports passing options as a class instance', function() {
+      class ToObjectOptions {
+        constructor() {
+          this.virtuals = true;
+        }
+      }
+      const schema = new Schema({ name: String });
+      schema.virtual('upper').get(function() { return this.name.toUpperCase(); });
+      const Test = db.model('Test', schema);
+
+      const obj = new Test({ name: 'test' }).toObject(new ToObjectOptions());
+      assert.strictEqual(obj.upper, 'TEST');
+    });
+
     it('does not apply toObject functions of subdocuments to root document', async function() {
       const subdocSchema = new Schema({
         test: String,
@@ -3498,6 +3512,23 @@ describe('document', function() {
           'members.0',
           'members.0.name'
         ]);
+      });
+
+      it('includeChildren option does not include Buffer byte indexes', function() {
+        const Test = db.model('Test', new mongoose.Schema({
+          data: Buffer,
+          attachments: [{ data: Buffer }]
+        }));
+
+        const doc = new Test({ data: Buffer.alloc(3), attachments: [{ data: Buffer.alloc(3) }] });
+
+        assert.deepEqual(doc.modifiedPaths({ includeChildren: true }), [
+          'data',
+          'attachments',
+          'attachments.0',
+          'attachments.0.data'
+        ]);
+        assert.deepEqual(doc.attachments[0].modifiedPaths({ includeChildren: true }), ['data']);
       });
 
       it('1 level down nested paths get marked modified on initial set (gh-7313) (gh-6944)', function() {

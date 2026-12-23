@@ -887,7 +887,7 @@ describe('connections:', function() {
       let doc = await Test2.findOne();
       assert.equal(doc, null);
 
-      db.removeDb(start.databases[1]);
+      assert.ok(db.removeDb(start.databases[1]) === db);
       assert.equal(db2.readyState, STATES.disconnected);
       assert.equal(db.readyState, STATES.connected);
       await assert.rejects(
@@ -1459,6 +1459,24 @@ describe('connections:', function() {
         throw err;
       }
     });
+
+    it('re-runs init() on models with an alternate collection after reconnecting (gh-16796)', async function() {
+      const conn = await mongoose.createConnection(start.uri).asPromise();
+
+      conn.model('Test', new Schema({ name: { type: String, index: true } }));
+      const OtherTest = conn.model('Test', null, 'gh16796_other');
+      await OtherTest.init();
+      await conn.dropCollection('gh16796_other');
+
+      await conn.close();
+      await conn.openUri(start.uri);
+      await OtherTest.$init;
+
+      const indexes = await OtherTest.listIndexes();
+      assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'name_1']);
+      await conn.dropCollection('gh16796_other');
+      await conn.close();
+    });
   });
 
   describe('Connection#syncIndexes() (gh-10893) (gh-11039)', () => {
@@ -1514,7 +1532,7 @@ describe('connections:', function() {
       const officeSchema = new Schema({ name: String }, { autoIndex: false });
       const Office = connection.model('Office', officeSchema);
 
-      // ensure all colections exist
+      // ensure all collections exist
       // otherwise `listIndexes` randomly fails because a collection hasn't been created in the database yt.
       await Promise.all([
         Building.createCollection(),
@@ -1956,6 +1974,33 @@ describe('connections:', function() {
     assert.equal(res.mongoose.results[0], null);
     assert.ok(res.mongoose.results[1] instanceof CastError);
     assert.ok(res.mongoose.results[1].message.includes('not a number'));
+  });
+
+  it('connection bulkWrite() records unregistered model errors at their input indexes', async function() {
+    const db = await start().asPromise();
+    try {
+      const ops = [
+        { name: 'insertOne', document: {} },
+        { model: 'Unregistered', name: 'insertOne', document: {} }
+      ];
+
+      const res = await db.bulkWrite(ops, { ordered: false });
+      assert.strictEqual(res.mongoose.results.length, ops.length);
+      assert.match(res.mongoose.validationErrors[0].message, /Must specify model/);
+      assert.ok(res.mongoose.validationErrors[1] instanceof mongoose.Error.MissingSchemaError);
+      assert.strictEqual(res.mongoose.results[0], res.mongoose.validationErrors[0]);
+      assert.strictEqual(res.mongoose.results[1], res.mongoose.validationErrors[1]);
+
+      const err = await db.bulkWrite(ops, { ordered: false, throwOnValidationError: true }).then(() => null, err => err);
+      assert.ok(err);
+      assert.strictEqual(err.results.length, ops.length);
+      assert.match(err.validationErrors[0].message, /Must specify model/);
+      assert.ok(err.validationErrors[1] instanceof mongoose.Error.MissingSchemaError);
+      assert.strictEqual(err.results[0], err.validationErrors[0]);
+      assert.strictEqual(err.results[1], err.validationErrors[1]);
+    } finally {
+      await db.close();
+    }
   });
 
   it('connection bulkWrite() throws validation errors when all unordered operations are invalid', async function() {

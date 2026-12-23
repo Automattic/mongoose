@@ -178,12 +178,6 @@ type IsPathRequired<P, TypeKey extends string = DefaultTypeKey> =
   : P extends Record<TypeKey, ArrayConstructor | any[]> ? true
   : false;
 
-// Internal type used to efficiently check for never or any types
-// can be efficiently checked like:
-// `[T] extends [neverOrAny] ? T : ...`
-// to avoid edge cases
-type neverOrAny = ' ~neverOrAny~';
-
 /**
  * @summary A Utility to obtain schema's required path keys.
  * @param {T} T A generic refers to document definition.
@@ -266,10 +260,6 @@ type PathEnumOrString<T extends SchemaTypeOptions<string>['enum']> =
   : T extends { values: any } ? PathEnumOrString<T['values']>
   : T extends Record<string, infer V> ? V
   : string;
-
-type UnionToType<T extends readonly any[]> = T[number] extends infer U
-  ? ResolvePathType<U>
-  : never;
 
 type ResolveDiscriminatorPathType<TBaseSchema extends Schema, TDiscriminators> =
   IfAny<TDiscriminators, never,

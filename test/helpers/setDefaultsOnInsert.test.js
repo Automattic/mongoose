@@ -88,6 +88,94 @@ describe('setDefaultsOnInsert', function() {
     assert.equal(update.$setOnInsert['time.resolved'], 42);
   });
 
+  it('sets a sibling default when the filter uses a dotted path', function() {
+    const schema = new Schema({
+      inventory: {
+        sku: { type: String, default: 'unknown' },
+        available: { type: Number, default: 0 }
+      }
+    });
+
+    const filter = { 'inventory.sku': 'ABC' };
+    const update = setDefaultsOnInsert(filter, schema, {}, { upsert: true });
+
+    assert.deepStrictEqual(update.$setOnInsert, { 'inventory.available': 0 });
+  });
+
+  it('skips nested defaults when the filter sets the entire parent', function() {
+    const schema = new Schema({
+      inventory: {
+        sku: String,
+        available: { type: Number, default: 0 }
+      }
+    });
+
+    const filter = { inventory: { sku: 'ABC' } };
+    const update = setDefaultsOnInsert(filter, schema, {}, { upsert: true });
+
+    assert.ok(!update.$setOnInsert);
+  });
+
+  it('skips defaults for filter paths matched with $eq or single-element $in', function() {
+    const schema = new Schema({
+      a: { type: String, default: 'defaultA' },
+      b: { type: String, default: 'defaultB' },
+      c: { type: String, default: 'defaultC' },
+      d: { type: String, default: 'defaultD' },
+      e: { type: String, default: 'defaultE' }
+    });
+
+    const filter = {
+      a: { $eq: 'x' },
+      b: { $in: ['y'] },
+      c: { $in: ['z', 'w'] },
+      d: { $in: [/v/] },
+      e: { $ne: 'u' }
+    };
+    const update = setDefaultsOnInsert(filter, schema, {}, { upsert: true });
+
+    assert.deepStrictEqual(update.$setOnInsert, { c: 'defaultC', d: 'defaultD', e: 'defaultE' });
+  });
+
+  it('skips defaults for filter paths under $and and single-element $or, but not multi-element $or or $nor', function() {
+    const schema = new Schema({
+      a: { type: String, default: 'defaultA' },
+      b: { type: String, default: 'defaultB' },
+      c: { type: String, default: 'defaultC' },
+      d: { type: String, default: 'defaultD' },
+      e: { type: String, default: 'defaultE' }
+    });
+
+    const filter = {
+      $and: [{ a: 'x' }, { $or: [{ b: { $eq: 'y' } }] }],
+      $or: [{ c: 'z' }, { d: 'w' }],
+      $nor: [{ e: 'v' }]
+    };
+    const update = setDefaultsOnInsert(filter, schema, {}, { upsert: true });
+
+    assert.deepStrictEqual(update.$setOnInsert, { c: 'defaultC', d: 'defaultD', e: 'defaultE' });
+  });
+
+  it('skips defaults for filter paths under single-element $_internalSchemaXor, but not multi-element', function() {
+    const schema = new Schema({
+      a: { type: String, default: 'defaultA' },
+      b: { type: String, default: 'defaultB' },
+      c: { type: String, default: 'defaultC' },
+      d: { type: String, default: 'defaultD' }
+    });
+
+    const filter = {
+      $_internalSchemaXor: [{ a: 'x' }],
+      $and: [
+        { $_internalSchemaXor: [{ b: { $eq: 'y' } }] },
+        { $_internalSchemaXor: [{ c: 'z' }, { d: 'w' }] }
+      ]
+    };
+    const update = setDefaultsOnInsert(filter, schema, {}, { upsert: true });
+
+    assert.deepStrictEqual(update.$setOnInsert, { c: 'defaultC', d: 'defaultD' });
+  });
+
   it('does not crash if default function uses `this`', function() {
     const schema = new Schema({
       referralConversion: {

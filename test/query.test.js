@@ -118,6 +118,28 @@ describe('Query', function() {
       }).select({ b: 1, d: 0, 'c.child': 1, parent1: 1, 'parent2.child1': 1 });
       assert.deepEqual(query._fields, { a: 0, c: 0, d: 0, 'parent2.child2': 0 });
     });
+
+    it('does not save defaults for paths excluded by a $elemMatch projection', async function() {
+      const orderSchema = new Schema({
+        status: { type: String, default: 'pending' },
+        items: [{ sku: String, shipped: Boolean }]
+      });
+      const Order = db.model('Order', orderSchema);
+      const { _id } = await Order.create({
+        status: 'paid',
+        items: [{ sku: 'A0', shipped: true }, { sku: 'A1', shipped: false }]
+      });
+
+      const order = await Order.findById(_id).select({ items: { $elemMatch: { shipped: false } } });
+      assert.strictEqual(order.items[0].sku, 'A1');
+      order.items[0].shipped = true;
+      await order.save();
+
+      const fromDb = await Order.findById(_id).lean();
+      assert.strictEqual(fromDb.status, 'paid');
+      assert.strictEqual(fromDb.items[0].shipped, true);
+      assert.strictEqual(fromDb.items[1].shipped, true);
+    });
   });
 
   describe('projection() (gh-7384)', function() {
@@ -1209,6 +1231,36 @@ describe('Query', function() {
         assert.equal(query.options.tailable, true);
         assert.equal(query.options.awaitData, true);
       });
+      it('supports passing the `awaitData` option in an object with a null prototype', function() {
+        const query = new Query({});
+        query.tailable(Object.assign(Object.create(null), { awaitData: true }));
+        assert.equal(query.options.tailable, true);
+        assert.equal(query.options.awaitData, true);
+      });
+      it('supports passing options as a class instance', function() {
+        class TailableOptions {
+          constructor() {
+            this.awaitData = true;
+          }
+        }
+        const query = new Query({});
+        query.tailable(new TailableOptions());
+        assert.equal(query.options.tailable, true);
+        assert.equal(query.options.awaitData, true);
+      });
+      it('handles objects whose prototype has no constructor', function() {
+        const query = new Query({});
+        query.tailable(Object.create(Object.create(null)));
+        assert.equal(query.options.tailable, true);
+      });
+      it('does not copy `__proto__` from options onto query options', function() {
+        const query = new Query({});
+        query.tailable(JSON.parse('{ "__proto__": { "lean": true }, "awaitData": true }'));
+        assert.strictEqual(Object.getPrototypeOf(query.options), Object.prototype);
+        assert.strictEqual(query.options.lean, undefined);
+        assert.equal(query.options.awaitData, true);
+        assert.equal(query.options.tailable, true);
+      });
     });
 
     describe('comment', function() {
@@ -1353,6 +1405,15 @@ describe('Query', function() {
       q.setOptions({ populate: [{ path: 'path1' }, { path: 'path2' }] });
       assert.deepEqual(Object.keys(q._mongooseOptions.populate),
         ['path1', 'path2']);
+    });
+
+    it('ignores `__proto__` in options', function() {
+      const q = new Query();
+      q.setOptions(JSON.parse('{ "__proto__": { "schemaLevelProjections": false, "limit": 1 }, "skip": 2 }'));
+      assert.strictEqual(Object.getPrototypeOf(q.options), Object.prototype);
+      assert.strictEqual(q._mongooseOptions.schemaLevelProjections, undefined);
+      assert.strictEqual(q.options.limit, undefined);
+      assert.strictEqual(q.options.skip, 2);
     });
   });
 
@@ -2345,6 +2406,94 @@ describe('Query', function() {
 
     assert.equal(res.loadedAt, now);
     assert.strictEqual(called, 1);
+  });
+
+  it('runs transforms once for findOneAndUpdate, findOneAndReplace and findOneAndDelete (gh-16770)', async function() {
+    const Model = db.model('Test', new Schema({ name: String }));
+    const doc = await Model.create({ name: 'test' });
+
+    const calls = [];
+    const transform = res => {
+      calls.push(res);
+      return res;
+    };
+
+    let res = await Model.findOneAndUpdate({ _id: doc._id }, { name: 'updated' }, { returnDocument: 'after' }).transform(transform);
+    assert.strictEqual(calls.length, 1);
+    assert.ok(calls[0] instanceof Model);
+    assert.equal(res.name, 'updated');
+
+    res = await Model.findOneAndReplace({ _id: doc._id }, { name: 'replaced' }, { returnDocument: 'after' }).transform(transform);
+    assert.strictEqual(calls.length, 2);
+    assert.ok(calls[1] instanceof Model);
+    assert.equal(res.name, 'replaced');
+
+    res = await Model.findOneAndDelete({ _id: doc._id }).transform(transform);
+    assert.strictEqual(calls.length, 3);
+    assert.ok(calls[2] instanceof Model);
+    assert.equal(res.name, 'replaced');
+  });
+
+  describe('transform with findOneAndUpdate, findOneAndReplace and findOneAndDelete (gh-16770)', function() {
+    it('supports a transform that changes the result type', async function() {
+      // Arrange
+      const { User, user } = await createTestContext();
+      const userId = user._id.toString();
+
+      // Act
+      const usersById = await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }, { returnDocument: 'after' })
+        .transform(res => new Map([[res._id.toString(), res]]));
+
+      // Assert
+      assert.ok(usersById instanceof Map);
+      assert.deepStrictEqual([...usersById.keys()], [userId]);
+      assert.ok(usersById.get(userId) instanceof User);
+      assert.strictEqual(usersById.get(userId).name, 'Jane');
+    });
+
+    it('calls the transform once with the lean result', async function() {
+      // Arrange
+      const { User, user, transform, getTransformArgs } = await createTestContext();
+
+      // Act
+      await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }).lean().transform(transform);
+      await User.findOneAndReplace({ _id: user._id }, { name: 'Jack' }).lean().transform(transform);
+      await User.findOneAndDelete({ _id: user._id }).lean().transform(transform);
+
+      // Assert
+      const transformArgs = getTransformArgs();
+      assert.deepStrictEqual(transformArgs.map(res => res.name), ['John', 'Jane', 'Jack']);
+      assert.ok(transformArgs.every(res => !(res instanceof User)));
+    });
+
+    it('calls the transform once with the hydrated result if `includeResultMetadata` is set', async function() {
+      // Arrange
+      const { User, user, transform, getTransformArgs } = await createTestContext();
+      const options = { includeResultMetadata: true };
+
+      // Act
+      await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }, options).transform(transform);
+      await User.findOneAndReplace({ _id: user._id }, { name: 'Jack' }, options).transform(transform);
+      await User.findOneAndDelete({ _id: user._id }, options).transform(transform);
+
+      // Assert
+      const transformArgs = getTransformArgs();
+      assert.deepStrictEqual(transformArgs.map(res => res.value.name), ['John', 'Jane', 'Jack']);
+      assert.ok(transformArgs.every(res => res.value instanceof User));
+    });
+
+    async function createTestContext() {
+      const User = db.model('User', new Schema({ name: String }));
+      const user = await User.create({ name: 'John' });
+
+      const transformArgs = [];
+      const transform = res => {
+        transformArgs.push(res);
+        return res;
+      };
+
+      return { User, user, transform, getTransformArgs: () => transformArgs };
+    }
   });
 
   it('transform with for/await and cursor', async function() {
@@ -3593,6 +3742,23 @@ describe('Query', function() {
     assert.strictEqual(doc.password, undefined);
   });
 
+  it('sanitizeProjection ignores `prototype` and `constructor` keys in projections', async function() {
+    const Test = db.model('Test', Schema({ name: String, password: { type: String, select: false } }));
+    await Test.create({ name: 'test', password: 'secret' });
+
+    let q = Test.findOne({}, JSON.parse('{"prototype":1}')).setOptions({ sanitizeProjection: true });
+    let doc = await q;
+    assert.deepStrictEqual(q._fields, { password: 0 });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.password, undefined);
+
+    q = Test.findOne().select(JSON.parse('{"constructor":1}')).setOptions({ sanitizeProjection: true });
+    doc = await q;
+    assert.deepStrictEqual(q._fields, { password: 0 });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.password, undefined);
+  });
+
   it('sanitizeFilter option (gh-3944)', function() {
     const MySchema = Schema({ username: String, pwd: String });
     const Test = db.model('Test', MySchema);
@@ -3881,6 +4047,59 @@ describe('Query', function() {
       name: 'test',
       user: { name: 'John Smith' }
     });
+  });
+
+  it('applies a lean transform to documents and subdocuments on find() with populate (gh-16798)', async function() {
+    const Test = db.model('Test', Schema({
+      name: String,
+      user: { type: mongoose.Types.ObjectId, ref: 'User' },
+      chapters: [Schema({ name: String })]
+    }));
+    const User = db.model('User', Schema({ name: String }));
+
+    const user = await User.create({ name: 'John Smith' });
+    await Test.create({ name: 'test', user, chapters: [{ name: 'Chapter 1' }] });
+
+    const transform = doc => {
+      doc.id = doc._id.toString();
+    };
+    const [doc] = await Test.find().populate('user').lean({ transform });
+
+    assert.strictEqual(doc.id, doc._id.toString());
+    assert.strictEqual(doc.chapters[0].id, doc.chapters[0]._id.toString());
+    assert.strictEqual(doc.user.id, user._id.toString());
+  });
+
+  it('applies a lean transform exactly once to each deeply nested subdocument', async function() {
+    const leafSchema = Schema({ name: String });
+    const Test = db.model('Test', Schema({
+      name: String,
+      items: [Schema({ name: String, leaves: [leafSchema] })],
+      child: Schema({ name: String, leaf: leafSchema })
+    }));
+    await Test.create({
+      name: 'top',
+      items: [
+        { name: 'item1', leaves: [{ name: 'leaf1' }, { name: 'leaf2' }] },
+        { name: 'item2', leaves: [{ name: 'leaf3' }] }
+      ],
+      child: { name: 'child', leaf: { name: 'leaf4' } }
+    });
+    const expected = ['child', 'item1', 'item2', 'leaf1', 'leaf2', 'leaf3', 'leaf4', 'top'];
+
+    let names = [];
+    const transform = doc => { names.push(doc.name); };
+
+    await Test.find().lean({ transform });
+    assert.deepStrictEqual(names.sort(), expected);
+
+    names = [];
+    await Test.findOne().lean({ transform });
+    assert.deepStrictEqual(names.sort(), expected);
+
+    names = [];
+    await Test.find().lean({ transform }).cursor().next();
+    assert.deepStrictEqual(names.sort(), expected);
   });
 
   it('skips applying default projections over slice projections (gh-11940)', async function() {
@@ -5381,10 +5600,10 @@ describe('Query', function() {
     });
   });
 
-  describe('lean virtuals', function () {
-    it('applies top-level virtuals before query transforms', async function () {
+  describe('lean virtuals', function() {
+    it('applies top-level virtuals before query transforms', async function() {
       const schema = new Schema({ name: String });
-      schema.virtual('lower').get(function () {
+      schema.virtual('lower').get(function() {
         return this.name.toLowerCase();
       });
       const Model = db.model('Test', schema);
@@ -5404,9 +5623,9 @@ describe('Query', function() {
       assert.deepStrictEqual(docs, { JANE: 'jane', JOHN: 'john' });
     });
 
-    it('supports lean subdocument virtuals accessing their parent', async function () {
+    it('supports lean subdocument virtuals accessing their parent', async function() {
       const childSchema = new Schema({ firstName: String });
-      childSchema.virtual('fullName').get(function () {
+      childSchema.virtual('fullName').get(function() {
         const parent = this instanceof mongoose.Document ? this.parent() : mongoose.parent(this);
         return `${this.firstName} ${parent.lastName}`;
       });
@@ -5431,16 +5650,16 @@ describe('Query', function() {
       assert.strictEqual(doc.children[1], null);
     });
 
-    it('supports selecting a subset of lean virtuals', async function () {
+    it('supports selecting a subset of lean virtuals', async function() {
       const schema = new Schema({
         nested: {
           name: String
         }
       });
-      schema.virtual('topLevel').get(function () {
+      schema.virtual('topLevel').get(function() {
         return this.nested.name.toUpperCase();
       });
-      schema.virtual('nested.lower').get(function () {
+      schema.virtual('nested.lower').get(function() {
         return this.nested.name.toLowerCase();
       });
       const Model = db.model('Test', schema);
@@ -5453,7 +5672,7 @@ describe('Query', function() {
       assert.strictEqual(doc.nested.lower, 'bill');
     });
 
-    it('matches toObject() for unpopulated virtuals', async function () {
+    it('matches toObject() for unpopulated virtuals', async function() {
       const schema = new Schema({
         friendId: Schema.Types.ObjectId
       });

@@ -190,6 +190,28 @@ describe('Map', function() {
     assert.strictEqual(doc.votes.has(userId), false);
   });
 
+  it('set() returns the map, like a native Map', function() {
+    const Test = db.model('Test', new mongoose.Schema({
+      votes: {
+        type: Map,
+        of: Number
+      }
+    }));
+
+    const doc = Test.hydrate({ votes: { a: 1 } });
+
+    assert.strictEqual(doc.votes.set('b', 2), doc.votes);
+    assert.strictEqual(doc.votes.get('b'), 2);
+
+    // Chaining works the same as a native Map.
+    doc.votes.set('c', 3).set('d', 4);
+    assert.deepStrictEqual(Array.from(doc.votes.keys()).sort(), ['a', 'b', 'c', 'd']);
+
+    // A value that fails casting is not stored, and set() still returns the map.
+    assert.strictEqual(doc.votes.set('e', 'not a number'), doc.votes);
+    assert.strictEqual(doc.votes.get('e'), undefined);
+  });
+
   it('query casting', async function() {
     const TestSchema = new mongoose.Schema({
       v: {

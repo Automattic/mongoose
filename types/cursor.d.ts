@@ -1,5 +1,6 @@
 declare module 'mongoose' {
 
+  import mongodb = require('mongodb');
   import stream = require('stream');
 
   type CursorFlag = 'tailable' | 'oplogReplay' | 'noCursorTimeout' | 'awaitData' | 'partial';
@@ -63,5 +64,12 @@ declare module 'mongoose' {
     next(): Promise<NextResultType>;
 
     options: Options;
+  }
+
+  interface QueryCursor<DocType = any, Options = never, NextResultType = DocType | null> extends Cursor<DocType, Options, NextResultType> {
+    /**
+     * Returns the underlying cursor from the MongoDB Node driver that this cursor uses.
+     */
+    getDriverCursor(): Promise<mongodb.FindCursor>;
   }
 }

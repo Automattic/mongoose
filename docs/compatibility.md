@@ -15,6 +15,7 @@ Below are the [SemVer](http://semver.org/) ranges representing which versions of
 
 | MongoDB Server |                    Mongoose                    |
 | :------------: | :--------------------------------------------: |
+|     `9.x`      |                   `^9.10.0`                    |
 |     `8.x`      |                 `^8.7.0 \| ^9.0.0`             |
 |     `7.x`      |            `^7.4.0 \| ^8.0.0 \| ^9.0.0`        |
 |     `6.x`      |            `^7.0.0 \| ^8.0.0 \| ^9.0.0`        |

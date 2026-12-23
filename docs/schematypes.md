@@ -229,9 +229,9 @@ const numberSchema = new Schema({
   }
 });
 
-const Number = mongoose.model('Number', numberSchema);
+const NumberModel = mongoose.model('Number', numberSchema);
 
-const doc = new Number();
+const doc = new NumberModel();
 doc.integerOnly = 2.001;
 doc.integerOnly; // 2
 doc.i; // 2
@@ -622,7 +622,7 @@ const user = await User.findOne().populate('socialMediaHandles.$*.oauth');
 Mongoose also supports a UUID type that stores UUID instances as [Node.js buffers](https://thecodebarbarian.com/an-overview-of-buffers-in-node-js.html).
 We recommend using [ObjectIds](#objectids) rather than UUIDs for unique document ids in Mongoose, but you may use UUIDs if you need to.
 
-In Node.js, a UUID is represented as an instance of `bson.Binary` type with a [getter](./tutorials/getters-setters.html) that converts the binary to a string when you access it.
+In Node.js, a UUID is represented as an instance of `bson.UUID`, which is a subclass of `bson.Binary`.
 Mongoose stores UUIDs as [binary data with subtype 4 in MongoDB](https://www.mongodb.com/docs/manual/reference/bson-types/#binary-data).
 
 ```javascript
@@ -638,8 +638,8 @@ const bookSchema = new Schema({
 });
 const Book = mongoose.model('Book', bookSchema);
 
-const author = new Author({ name: 'Martin Fowler' });
-console.log(typeof author._id); // 'string'
+const author = new Author({ _id: '09190f70-3d30-11e5-8814-0f4df9a59c41', name: 'Martin Fowler' });
+console.log(author._id instanceof mongoose.mongo.BSON.UUID); // true
 console.log(author.toObject()._id instanceof mongoose.mongo.BSON.Binary); // true
 
 const book = new Book({ authorId: '09190f70-3d30-11e5-8814-0f4df9a59c41' });

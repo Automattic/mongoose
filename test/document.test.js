@@ -708,6 +708,20 @@ describe('document', function() {
   });
 
   describe('toObject', function() {
+    it('supports passing options as a class instance', function() {
+      class ToObjectOptions {
+        constructor() {
+          this.virtuals = true;
+        }
+      }
+      const schema = new Schema({ name: String });
+      schema.virtual('upper').get(function() { return this.name.toUpperCase(); });
+      const Test = db.model('Test', schema);
+
+      const obj = new Test({ name: 'test' }).toObject(new ToObjectOptions());
+      assert.strictEqual(obj.upper, 'TEST');
+    });
+
     it('does not apply toObject functions of subdocuments to root document', async function() {
       const subdocSchema = new Schema({
         test: String,

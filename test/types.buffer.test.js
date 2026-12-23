@@ -363,9 +363,6 @@ describe('types.buffer', function() {
     function reset(model) {
       // internal
       model.$__.activePaths.clear('modify');
-      model.schema.requiredPaths().forEach(function(path) {
-        model.$__.activePaths.require(path);
-      });
     }
   });
 

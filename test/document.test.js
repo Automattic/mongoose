@@ -11694,6 +11694,39 @@ describe('document', function() {
     assert.deepEqual(failure.modifiedPaths(), []);
   });
 
+  describe('nested arrays of subdocuments', function() {
+    it('saves changes to subdocuments of a document that was just created', async function() {
+      const Test = db.model('Test', new Schema({ grid: [[{ value: Number }]] }));
+      const doc = await Test.create({ grid: [[{ value: 1 }, { value: 2 }]] });
+
+      assert.strictEqual(doc.grid[0][1].isNew, false);
+      doc.grid[0][1].value = 20;
+      await doc.save();
+
+      const { grid } = await Test.findById(doc._id).lean();
+      assert.deepStrictEqual(grid[0].map(subdoc => subdoc.value), [1, 20]);
+    });
+
+    it('runs save hooks and sets timestamps', async function() {
+      const calls = [];
+      const cellSchema = new Schema({ value: Number }, { timestamps: true });
+      cellSchema.pre('save', function() {
+        calls.push(`pre ${this.value}`);
+      });
+      cellSchema.post('save', function() {
+        calls.push(`post ${this.value}`);
+      });
+      const Test = db.model('Test', new Schema({ grid: [[cellSchema]] }));
+
+      const { _id } = await Test.create({ grid: [[{ value: 1 }], [{ value: 2 }]] });
+      assert.deepStrictEqual(calls.sort(), ['post 1', 'post 2', 'pre 1', 'pre 2']);
+
+      const doc = await Test.findById(_id);
+      assert.ok(doc.grid[0][0].createdAt instanceof Date);
+      assert.ok(doc.grid[1][0].updatedAt instanceof Date);
+    });
+  });
+
   it('works when passing dot notation to mixed property (gh-1946)', async function() {
     const schema = Schema({
       name: String,

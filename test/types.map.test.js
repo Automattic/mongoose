@@ -2200,4 +2200,57 @@ describe('Map', function() {
       return { Company, company };
     }
   });
+
+  describe('maps in arrays', function() {
+    let Test;
+
+    beforeEach(function() {
+      Test = db.model('Test', new Schema({
+        maps: [{ type: Map, of: Number }],
+        nested: [[{ type: Map, of: Number }]]
+      }));
+    });
+
+    it('saves set(), delete() and clear()', async function() {
+      const { _id } = await Test.create({
+        maps: [{ a: 1 }, { a: 2, b: 3 }, { c: 4 }],
+        nested: [[{ a: 1 }], [{ a: 2 }, { a: 3 }]]
+      });
+
+      const doc = await Test.findById(_id);
+      doc.maps[0].set('a', 5);
+      doc.maps[1].delete('a');
+      doc.maps[2].clear();
+      doc.nested[1][1].set('b', 6);
+      assert.ok(doc.isModified('maps.0.a'));
+      assert.ok(!doc.isModified('nested.0'));
+      await doc.save();
+
+      const fromDb = await Test.findById(_id).lean();
+      assert.deepStrictEqual(fromDb.maps, [{ a: 5 }, { b: 3 }, {}]);
+      assert.deepStrictEqual(fromDb.nested, [[{ a: 1 }], [{ a: 2 }, { a: 3, b: 6 }]]);
+    });
+
+    it('uses the current index after the array changes', async function() {
+      const doc = await Test.create({ maps: [{ a: 1 }, { a: 2 }] });
+
+      doc.maps.shift();
+      await doc.save();
+      doc.maps[0].set('a', 3);
+      await doc.save();
+
+      const fromDb = await Test.findById(doc._id).lean();
+      assert.deepStrictEqual(fromDb.maps, [{ a: 3 }]);
+    });
+
+    it('ignores changes to maps that were removed from the array', async function() {
+      const doc = await Test.create({ maps: [{ a: 1 }, { a: 2 }] });
+
+      const [removed] = doc.maps.splice(0, 1);
+      await doc.save();
+      removed.set('a', 3);
+      removed.clear();
+      assert.ok(!doc.isModified());
+    });
+  });
 });

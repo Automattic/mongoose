@@ -6660,25 +6660,6 @@ describe('document', function() {
     assert.ok(err.errors['innerField']);
   });
 
-  it('retains user-defined key order with nested docs (gh-6944)', function() {
-    const schema = new Schema({
-      _id: String,
-      foo: String,
-      bar: {
-        a: String
-      }
-    });
-
-    const Model = db.model('Test', schema);
-
-    const doc = new Model({ _id: 'test', foo: 'hello', bar: { a: 'world' } });
-
-    // Same order as in the initial set above
-    assert.deepEqual(Object.keys(doc._doc), ['_id', 'foo', 'bar']);
-
-    return Promise.resolve();
-  });
-
   it('does not mark modified if setting nested subdoc to same value (gh-7048)', async function() {
     const BarSchema = new Schema({ bar: String }, { _id: false });
     const FooNestedSchema = new Schema({ foo: BarSchema });
@@ -10908,7 +10889,7 @@ describe('document', function() {
     assert.ok(!doc.nested.otherProp);
   });
 
-  it('sets properties in the order they are defined in the schema (gh-4665)', async function() {
+  it('keeps the key order of the provided object rather than the schema key order', async function() {
     const schema = new Schema({
       test: String,
       internal: {
@@ -10931,12 +10912,11 @@ describe('document', function() {
       test: 'test'
     });
 
-    assert.deepEqual(Object.keys(doc.toObject()), ['test', 'internal', 'profile', '_id']);
-    assert.deepEqual(Object.keys(doc.toObject().profile.name), ['first', 'last']);
-    assert.deepEqual(Object.keys(doc.toObject().internal), ['status', 'createdAt']);
+    assert.deepEqual(Object.keys(doc.toObject().profile.name), ['last', 'first']);
+    assert.deepEqual(Object.keys(doc.toObject().internal), ['createdAt', 'status']);
 
     await doc.save();
-    const res = await Test.findOne({ _id: doc._id, 'profile.name': { first: 'Miyamoto', last: 'Musashi' } });
+    const res = await Test.findOne({ _id: doc._id, 'profile.name': { last: 'Musashi', first: 'Miyamoto' } });
     assert.ok(res);
   });
 

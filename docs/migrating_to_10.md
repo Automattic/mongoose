@@ -94,6 +94,36 @@ const userSchema = new Schema({
 });
 ```
 
+## Document keys are no longer sorted in schema order
+
+Mongoose 6 made document `set()` and the document constructor sort keys into the order they're defined in the schema.
+Mongoose 10 removes this sorting because reordering every document's keys has a significant performance cost.
+Key order now depends on the order in which Mongoose sets the keys: intermediate objects for nested paths and default values come first, followed by the keys you set in the order you set them.
+Nested objects keep the key order of the object you provide.
+
+```javascript
+const schema = new Schema({
+  profile: {
+    name: {
+      first: String,
+      last: String
+    }
+  }
+});
+const Test = mongoose.model('Test', schema);
+
+const doc = new Test({
+  profile: { name: { last: 'Musashi', first: 'Miyamoto' } }
+});
+
+// Mongoose 9: ['first', 'last'], the schema's key order
+// Mongoose 10: ['last', 'first'], the provided object's key order
+Object.keys(doc.toObject().profile.name);
+```
+
+Key order matters for queries that match an entire nested object, like `{ 'profile.name': { first: 'Miyamoto', last: 'Musashi' } }`, because MongoDB only matches objects with the same keys in the same order.
+If you rely on key order, query on individual paths instead, like `{ 'profile.name.first': 'Miyamoto', 'profile.name.last': 'Musashi' }`.
+
 ## TypeScript
 
 ### Removed generic parameter from `QueryOptions`

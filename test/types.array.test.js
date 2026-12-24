@@ -1741,6 +1741,47 @@ describe('types array', function() {
     });
   });
 
+  describe('length', function() {
+    it('saves changes to the length', async function() {
+      const Test = db.model('Test', new Schema({ nums: [Number], docs: [{ name: String }], nested: [[Number]] }));
+      const { _id } = await Test.create({
+        nums: [1, 2, 3],
+        docs: [{ name: 'a' }, { name: 'b' }],
+        nested: [[1, 2], [3]]
+      });
+
+      let doc = await Test.findById(_id);
+      doc.nums.length = 1;
+      doc.docs.length = 0;
+      doc.nested[0].length = 1;
+      assert.deepStrictEqual(doc.modifiedPaths().sort(), ['docs', 'nested', 'nested.0', 'nums']);
+      await doc.save();
+
+      doc = await Test.findById(_id);
+      assert.deepStrictEqual(doc.toObject().nums, [1]);
+      assert.deepStrictEqual(doc.toObject().docs, []);
+      assert.deepStrictEqual(doc.toObject().nested, [[1], [3]]);
+    });
+
+    it('does not mark the array as modified if the length stays the same', function() {
+      const Test = db.model('Test', new Schema({ nums: [Number] }));
+      const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), nums: [1, 2] });
+
+      doc.nums.length = 2;
+      assert.ok(!doc.isModified('nums'));
+    });
+
+    it('keeps `$pop()` atomic', function() {
+      const Test = db.model('Test', new Schema({ nums: [Number], docs: [{ name: String }] }));
+      const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), nums: [1, 2], docs: [{ name: 'a' }] });
+
+      assert.strictEqual(doc.nums.$pop(), 2);
+      assert.strictEqual(doc.docs.$pop().name, 'a');
+      assert.deepStrictEqual(doc.nums.toObject(), [1]);
+      assert.deepStrictEqual(doc.$__delta()[1].$pop, { nums: 1, docs: 1 });
+    });
+  });
+
   describe('slice', function() {
     it('copies schema correctly (gh-8482)', function() {
       const M = db.model('Test', Schema({ arr: [Number] }));

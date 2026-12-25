@@ -304,6 +304,71 @@ describe('cast: ', function() {
     });
   });
 
+  describe('nested paths', function() {
+    it('casts the fields of an object that a nested path is compared to', function() {
+      const schema = new Schema({
+        address: { zip: Number, since: Date, geo: { lat: Number, tags: [String] } }
+      });
+
+      const res = cast(schema, {
+        address: { zip: '12345', since: '2024-01-01', geo: { lat: '1.5', tags: [1, 2] } }
+      });
+
+      assert.deepStrictEqual(res, {
+        address: {
+          zip: 12345,
+          since: new Date('2024-01-01'),
+          geo: { lat: 1.5, tags: ['1', '2'] }
+        }
+      });
+    });
+
+    it('casts the objects that $eq, $ne, $in, $nin and $not compare a nested path to', function() {
+      const schema = new Schema({ address: { zip: Number, city: String } });
+
+      const res = cast(schema, {
+        address: {
+          $eq: { zip: '1', city: 1 },
+          $ne: { zip: '2' },
+          $in: [{ zip: '3' }, null],
+          $nin: [{ zip: '4' }],
+          $not: { $in: [{ zip: '5' }] },
+          $exists: true
+        }
+      });
+
+      assert.deepStrictEqual(res, {
+        address: {
+          $eq: { zip: 1, city: '1' },
+          $ne: { zip: 2 },
+          $in: [{ zip: 3 }, null],
+          $nin: [{ zip: 4 }],
+          $not: { $in: [{ zip: 5 }] },
+          $exists: true
+        }
+      });
+    });
+
+    it('leaves fields that are not in the schema as they are', function() {
+      const schema = new Schema({ address: { zip: Number } });
+
+      assert.deepStrictEqual(
+        cast(schema, { address: { zip: '1', other: '2' } }),
+        { address: { zip: 1, other: '2' } }
+      );
+      assert.deepStrictEqual(cast(schema, { address: null }), { address: null });
+    });
+
+    it('reports the path of a field that cannot be cast', function() {
+      const schema = new Schema({ address: { zip: Number } });
+
+      assert.throws(
+        () => cast(schema, { address: { zip: 'not a number' } }),
+        /Cast to Number failed for value "not a number" \(type string\) at path "address.zip"/
+      );
+    });
+  });
+
   it('treats unknown operators as passthrough (gh-15170)', function() {
     const schema = new Schema({ x: Boolean });
     assert.deepEqual(cast(schema, { x: { $someConditional: 'true' } }),

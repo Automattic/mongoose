@@ -2379,6 +2379,34 @@ describe('model: findOneAndUpdate:', function() {
     assert.deepStrictEqual(stored, { _id: doc._id });
   });
 
+  it('stores equality conditions instead of defaults when upserting with an empty update', async function() {
+    const addressSchema = new Schema({ city: String }, { _id: false });
+    const schema = new Schema({
+      address: { type: addressSchema, default: () => ({ city: 'default' }) },
+      labels: { type: Map, of: String, default: () => ({ key: 'default' }) },
+      link: { type: Schema.Types.Mixed, default: 'default' }
+    });
+    const Test = db.model('Test', schema);
+    const filter = {
+      address: { city: 'test' },
+      labels: { key: 'test' },
+      link: { $ref: 'users', $id: 1 }
+    };
+
+    const doc = await Test.findOneAndUpdate(filter, {}, { upsert: true, returnDocument: 'after' });
+    const stored = await Test.collection.findOne({ _id: doc._id });
+    assert.deepStrictEqual(stored, {
+      _id: doc._id,
+      address: { city: 'test' },
+      labels: { key: 'test' },
+      link: new mongoose.mongo.DBRef('users', 1),
+      __v: 0
+    });
+
+    const found = await Test.findOneAndUpdate(filter, {}, { upsert: true, returnDocument: 'after' });
+    assert.deepStrictEqual(found._id, doc._id);
+  });
+
   it('sets CastError path to full path (gh-14114)', async function() {
     const testSchema = new mongoose.Schema({
       id: mongoose.Schema.Types.ObjectId,

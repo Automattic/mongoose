@@ -125,6 +125,85 @@ describe('castexpr', function() {
     assert.strictEqual(res.$in[0].toHexString(), doc._id.toHexString());
   });
 
+  it('casts $in with a path underneath a document array', function() {
+    const testSchema = new Schema({
+      score: Number,
+      members: [{ user: Schema.Types.ObjectId, level: Number, address: new Schema({ zip: Number }) }],
+      team: new Schema({ members: [{ level: Number }] })
+    });
+    const id = new mongoose.Types.ObjectId();
+
+    let res = cast$expr({ $in: [id.toString(), '$members.user'] }, testSchema);
+    assert.deepStrictEqual(res, { $in: [id, '$members.user'] });
+
+    for (const path of ['$members.level', '$members.address.zip', '$team.members.level']) {
+      res = cast$expr({ $in: ['5', path] }, testSchema);
+      assert.deepStrictEqual(res, { $in: [5, path] });
+    }
+
+    res = cast$expr({ $in: [{ $literal: '5' }, '$members.level'] }, testSchema);
+    assert.deepStrictEqual(res, { $in: [{ $literal: 5 }, '$members.level'] });
+
+    res = cast$expr({ $in: ['$score', '$members.level'] }, testSchema);
+    assert.deepStrictEqual(res, { $in: ['$score', '$members.level'] });
+
+    assert.throws(() => cast$expr({ $in: ['not a number', '$members.level'] }, testSchema), /Cast to Number failed/);
+    assert.throws(() => cast$expr({ $in: ['5', '$score'] }, testSchema), /Path must be an array for \$in/);
+  });
+
+  it('casts $in with a path underneath a document array that evaluates to nested arrays', function() {
+    const testSchema = new Schema({
+      members: [{ scores: [Number] }],
+      team: new Schema({ members: [{ pets: [{ age: Number, scores: [Number] }] }] })
+    });
+
+    for (const path of ['$members.scores', '$team.members.pets.age']) {
+      let res = cast$expr({ $in: [['1', '2'], path] }, testSchema);
+      assert.deepStrictEqual(res, { $in: [[1, 2], path] });
+
+      res = cast$expr({ $in: [{ $literal: ['1', '2'] }, path] }, testSchema);
+      assert.deepStrictEqual(res, { $in: [{ $literal: [1, 2] }, path] });
+
+      assert.throws(() => cast$expr({ $in: [['not a number'], path] }, testSchema), /Cast to Number failed/);
+    }
+
+    const res = cast$expr({ $in: [[['1'], ['2']], '$team.members.pets.scores'] }, testSchema);
+    assert.deepStrictEqual(res, { $in: [[[1], [2]], '$team.members.pets.scores'] });
+  });
+
+  it('casts comparisons with a path underneath a document array', function() {
+    const testSchema = new Schema({ members: [{ level: Number, scores: [Number] }] });
+
+    let res = cast$expr({ $eq: ['$members.level', ['5', '6']] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: ['$members.level', [5, 6]] });
+
+    res = cast$expr({ $eq: ['$members.level', { $literal: ['5', '6'] }] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: ['$members.level', { $literal: [5, 6] }] });
+
+    res = cast$expr({ $eq: ['$members.scores', [['1', '2'], ['3']]] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: ['$members.scores', [[1, 2], [3]]] });
+
+    res = cast$expr({ $eq: [{ $first: '$members.level' }, '5'] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $first: '$members.level' }, 5] });
+
+    res = cast$expr({ $eq: [{ $first: '$members.scores' }, ['1', '2']] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $first: '$members.scores' }, [1, 2]] });
+
+    assert.throws(() => cast$expr({ $eq: ['$members.level', ['not a number']] }, testSchema), /Cast to Number failed/);
+  });
+
+  it('leaves $in search value alone if path is mixed or not in the schema', function() {
+    const testSchema = new Schema({ tags: [String], data: {} });
+
+    for (const path of ['$data', '$data.tags', '$notInSchema', '$$ROOT.tags']) {
+      const res = cast$expr({ $in: ['5', path] }, testSchema);
+      assert.deepStrictEqual(res, { $in: ['5', path] });
+    }
+
+    assert.deepStrictEqual(cast$expr({ $in: ['5', '$notInSchema'] }, testSchema, true), {});
+    assert.throws(() => cast$expr({ $in: ['5', '$notInSchema'] }, testSchema, 'throw'), { name: 'StrictModeError' });
+  });
+
   it('casts $not (gh-11689)', function() {
     const testSchema = new Schema({ nums: [Number], docs: [new Schema({ prop: Number }, { _id: false })] });
 

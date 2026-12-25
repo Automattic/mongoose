@@ -551,6 +551,50 @@ describe('model', function() {
       assert.equal(droppedIndexes.length, 0);
     });
 
+    it('syncIndexes() keeps and creates path-level indexes on discriminators', async function() {
+      const userSchema = new Schema({
+        name: { type: String, index: true },
+        discount: { type: Number, index: { partialFilterExpression: { kind: 'Customer' } } }
+      }, { discriminatorKey: 'kind' });
+      const User = db.model('User', userSchema);
+      const Customer = User.discriminator('Customer', new Schema({
+        emailId: { type: String, unique: true },
+        phone: { type: String, unique: true, sparse: true }
+      }));
+      await User.init();
+      await Customer.init();
+
+      assert.deepStrictEqual(await Customer.syncIndexes(), []);
+      assert.deepStrictEqual(await User.syncIndexes(), []);
+      assert.deepStrictEqual(await Customer.diffIndexes(), { toDrop: [], toCreate: [] });
+
+      await Customer.collection.dropIndex('emailId_1');
+      assert.deepStrictEqual(await Customer.diffIndexes(), { toDrop: [], toCreate: [{ emailId: 1 }] });
+      await Customer.syncIndexes();
+
+      const indexes = await Customer.listIndexes();
+      assert.deepStrictEqual(
+        indexes.map(index => index.name).sort(),
+        ['_id_', 'discount_1', 'emailId_1', 'name_1', 'phone_1']
+      );
+      await Customer.create({ emailId: 'test@test.com', phone: '1' });
+      await assert.rejects(
+        () => Customer.create({ emailId: 'test@test.com', phone: '2' }),
+        /E11000 duplicate key error.*emailId_1/
+      );
+    });
+
+    it('syncIndexes() keeps a base index if a discriminator declares the same index on a path', async function() {
+      const userSchema = new Schema({ emailId: String }, { autoIndex: false });
+      userSchema.index({ emailId: 1 }, { unique: true });
+      const User = db.model('User', userSchema);
+      const Customer = User.discriminator('Customer', new Schema({ emailId: { type: String, unique: true } }));
+
+      await User.syncIndexes();
+      assert.deepStrictEqual(await Customer.syncIndexes(), []);
+      assert.deepStrictEqual(await User.diffIndexes(), { toDrop: [], toCreate: [] });
+    });
+
     it('uses schema-level collation by default (gh-9912)', async function() {
 
       await db.db.collection('User').drop().catch(() => {});

@@ -1222,6 +1222,31 @@ describe('QueryCursor', function() {
     assert.ok(err);
     assert.equal(err.message, '$where is not allowed with sanitizeFilter');
   });
+
+  it('applies translateAliases to the filter and projection', async function() {
+    const schema = new Schema({
+      n: { type: String, alias: 'name' },
+      a: { type: Number, alias: 'age' }
+    }, { translateAliases: true });
+    const Character = db.model('Character', schema);
+    await Character.create([{ name: 'Jon', age: 17 }, { name: 'Arya', age: 11 }]);
+
+    const cursor = Character.find({ age: '11' }, { name: 1, _id: 0 }).lean().cursor();
+
+    assert.deepStrictEqual(await cursor.next(), { n: 'Arya' });
+    assert.strictEqual(await cursor.next(), null);
+  });
+
+  it('reports a translateAliases conflict as a cursor error', async function() {
+    const schema = new Schema({ n: { type: String, alias: 'name' } });
+    const Character = db.model('Character', schema);
+
+    const cursor = Character.find({ n: 'Jon', name: 'Arya' }).
+      setOptions({ translateAliases: true }).
+      cursor();
+
+    await assert.rejects(() => cursor.next(), /Provided object has both field "name" and its alias "n"/);
+  });
 });
 
 async function delay(ms) {

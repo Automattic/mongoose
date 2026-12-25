@@ -705,6 +705,25 @@ describe('model: updateOne:', function() {
       assert.strictEqual(doc.brand, 'acme');
     });
 
+    it('setDefaultsOnInsert does not overwrite filter values under single-element $all', async function() {
+      const schema = new Schema({
+        name: String,
+        status: { type: String, default: 'draft' },
+        tags: [String]
+      });
+      const Test = db.model('Test', schema);
+
+      await Test.updateOne(
+        { status: { $all: ['published'] }, tags: { $all: ['a'] } },
+        { $set: { name: 'x' } },
+        { upsert: true }
+      );
+
+      const doc = await Test.findOne({ name: 'x' }).lean();
+      assert.strictEqual(doc.status, 'published');
+      assert.strictEqual(doc.tags, 'a');
+    });
+
     it('avoids nested paths if setting parent path (gh-4911)', function(done) {
       const EmbeddedSchema = mongoose.Schema({
         embeddedField: String

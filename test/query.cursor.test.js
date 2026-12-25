@@ -1222,6 +1222,35 @@ describe('QueryCursor', function() {
     assert.ok(err);
     assert.equal(err.message, '$where is not allowed with sanitizeFilter');
   });
+
+  describe('global maxTimeMS and allowDiskUse', function() {
+    afterEach(function() {
+      sinon.restore();
+      delete db.base.options.maxTimeMS;
+      delete db.base.options.allowDiskUse;
+    });
+
+    it('applies global maxTimeMS and allowDiskUse', async function() {
+      db.base.options.maxTimeMS = 1234;
+      db.base.options.allowDiskUse = true;
+      const findSpy = sinon.spy(Model.collection, 'find');
+
+      await Model.find().cursor().next();
+
+      const options = findSpy.args[0][1];
+      assert.strictEqual(options.maxTimeMS, 1234);
+      assert.strictEqual(options.allowDiskUse, true);
+    });
+
+    it('lets query-level maxTimeMS override global', async function() {
+      db.base.options.maxTimeMS = 1234;
+      const findSpy = sinon.spy(Model.collection, 'find');
+
+      await Model.find().maxTimeMS(500).cursor().next();
+
+      assert.strictEqual(findSpy.args[0][1].maxTimeMS, 500);
+    });
+  });
 });
 
 async function delay(ms) {

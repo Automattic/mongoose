@@ -415,6 +415,57 @@ describe('model middleware', function() {
     assert.equal(fromDb.children.length, 0);
   });
 
+  it('skipMiddlewareFunction() in subdocument pre(deleteOne) does not skip parent deleteOne()', async function() {
+    const childSchema = new Schema({ name: String });
+    childSchema.pre('deleteOne', { document: true, query: false }, function() {
+      if (this.name === 'error') {
+        throw new Error('child error');
+      }
+      throw mongoose.skipMiddlewareFunction();
+    });
+    const schema = new Schema({ child: childSchema, children: [childSchema] });
+
+    const Test = db.model('Test', schema);
+    for (const obj of [{ child: { name: 'single' } }, { children: [{ name: 'array' }] }]) {
+      const doc = await Test.create(obj);
+      const res = await doc.deleteOne();
+      assert.equal(res.deletedCount, 1);
+      assert.ok(doc.$isDeleted());
+      assert.equal(await Test.countDocuments(), 0);
+    }
+
+    const doc = await Test.create({ children: [{ name: 'array' }, { name: 'error' }] });
+    await assert.rejects(() => doc.deleteOne().exec(), /child error/);
+    assert.equal(await Test.countDocuments(), 1);
+  });
+
+  it('supports skipping insertMany() with skipMiddlewareFunction()', async function() {
+    const schema = new Schema({ name: String });
+    const calls = [];
+    let skip = mongoose.skipMiddlewareFunction([{ name: 'skipped' }]);
+    schema.pre('insertMany', function() {
+      throw skip;
+    });
+    schema.post('insertMany', function(res) {
+      calls.push(['post', res]);
+    });
+    schema.post('insertMany', function(err, res, next) {
+      calls.push(['error', err]);
+      next(err);
+    });
+
+    const Test = db.model('Test', schema);
+    let res = await Test.insertMany([{ name: 'test' }]);
+    assert.deepStrictEqual(res, [{ name: 'skipped' }]);
+
+    skip = mongoose.skipMiddlewareFunction();
+    res = await Test.insertMany([{ name: 'test' }]);
+    assert.strictEqual(res, undefined);
+
+    assert.deepStrictEqual(calls, [['post', [{ name: 'skipped' }]], ['post', undefined]]);
+    assert.equal(await Test.countDocuments(), 0);
+  });
+
   it('skipMiddlewareFunction() in subdocument pre(validate) skips only that subdoc validation (gh-16818)', async function() {
     const childSchema = new Schema({ name: { type: String, required: true } });
     childSchema.pre('validate', function() {

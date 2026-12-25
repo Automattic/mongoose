@@ -943,6 +943,66 @@ describe('schema', function() {
     });
   });
 
+  describe('excludeIndexes with embedded discriminators', function() {
+    const createSchemas = function(pathOptions, schemaOptions) {
+      const eventSchema = new Schema(
+        { message: { type: String, index: true } },
+        { discriminatorKey: 'kind', _id: false, ...schemaOptions }
+      );
+      const clickedSchema = new Schema(
+        { element: { type: String, index: true } },
+        { _id: false }
+      );
+      clickedSchema.index({ element: 1, kind: 1 });
+      const purchasedSchema = new Schema(
+        { product: { type: String, unique: true } },
+        { _id: false }
+      );
+
+      const schema = new Schema({
+        name: { type: String, index: true },
+        lastEvent: { type: eventSchema, ...pathOptions },
+        events: { type: [eventSchema], ...pathOptions }
+      });
+      return { schema, clickedSchema, purchasedSchema };
+    };
+    const getIndexedPaths = schema => schema.indexes().map(index => Object.keys(index[0]).join(','));
+
+    it('builds the indexes of embedded discriminators by default', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas();
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema).sort(), [
+        'events.element',
+        'events.element,events.kind',
+        'events.message',
+        'events.product',
+        'lastEvent.element',
+        'lastEvent.element,lastEvent.kind',
+        'lastEvent.message',
+        'lastEvent.product',
+        'name'
+      ]);
+    });
+
+    it('skips the indexes of embedded discriminators when set on the path', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas({ excludeIndexes: true });
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema), ['name']);
+    });
+
+    it('skips the indexes of embedded discriminators when set on the subdocument schema', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas({}, { excludeIndexes: true });
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema), ['name']);
+    });
+  });
+
   describe('plugins', function() {
     it('work', function() {
       const Tobi = new Schema();

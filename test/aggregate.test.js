@@ -8,6 +8,7 @@ const start = require('./common');
 
 const assert = require('assert');
 const { once } = require('events');
+const sinon = require('sinon');
 const stream = require('stream');
 
 const Aggregate = require('../lib/aggregate');
@@ -1317,6 +1318,38 @@ describe('aggregate: ', function() {
     const [error] = await once(cursor, 'error');
     assert.strictEqual(error, destroyError);
     assert.ok(driverCursor.closed);
+  });
+
+  describe('cursor() with global maxTimeMS and allowDiskUse', function() {
+    afterEach(function() {
+      sinon.restore();
+      delete db.base.options.maxTimeMS;
+      delete db.base.options.allowDiskUse;
+    });
+
+    it('applies global maxTimeMS and allowDiskUse', async function() {
+      db.base.options.maxTimeMS = 1234;
+      db.base.options.allowDiskUse = true;
+      const Test = db.model('Test', new Schema({ name: String }));
+      await Test.create({ name: 'test1' });
+      const aggregateSpy = sinon.spy(Test.collection, 'aggregate');
+
+      await Test.aggregate([{ $match: {} }]).cursor().next();
+
+      const options = aggregateSpy.args[0][1];
+      assert.strictEqual(options.maxTimeMS, 1234);
+      assert.strictEqual(options.allowDiskUse, true);
+    });
+
+    it('lets aggregate-level allowDiskUse override global', async function() {
+      db.base.options.allowDiskUse = true;
+      const Test = db.model('Test', new Schema({ name: String }));
+      const aggregateSpy = sinon.spy(Test.collection, 'aggregate');
+
+      await Test.aggregate([{ $match: {} }]).allowDiskUse(false).cursor().next();
+
+      assert.strictEqual(aggregateSpy.args[0][1].allowDiskUse, false);
+    });
   });
 
   describe('Mongo 3.6 options', function() {

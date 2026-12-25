@@ -4677,6 +4677,60 @@ describe('schema', function() {
       assert.ok(!validate({ _id: '0'.repeat(24), level: 1, status: 'maybe' }));
       assert.ok(!validate({ _id: '0'.repeat(24), level: 3 }));
     });
+
+    it('only requires paths that are required in every document (gh-16922)', function() {
+      const isRequired = function() { return this.type === 'company'; };
+      const schema = new Schema({
+        func: { type: String, required: isRequired },
+        funcWithMessage: { type: String, required: [isRequired, 'is required'] },
+        funcInObject: { type: String, required: { isRequired, message: 'is required' } },
+        falseWithMessage: { type: String, required: [false, 'is required'] },
+        trueWithMessage: { type: String, required: [true, 'is required'] },
+        nested: { funcWithMessage: { type: String, required: [isRequired, 'is required'] } },
+        list: [{ type: String, required: [isRequired, 'is required'] }],
+        union: { type: Schema.Types.Union, of: [String, Number], required: [isRequired, 'is required'] }
+      }, { _id: false });
+
+      assert.deepStrictEqual(schema.toJSONSchema(), {
+        type: 'object',
+        required: ['trueWithMessage'],
+        properties: {
+          func: { type: ['string', 'null'] },
+          funcWithMessage: { type: ['string', 'null'] },
+          funcInObject: { type: ['string', 'null'] },
+          falseWithMessage: { type: ['string', 'null'] },
+          trueWithMessage: { type: 'string' },
+          nested: {
+            type: ['object', 'null'],
+            properties: { funcWithMessage: { type: ['string', 'null'] } }
+          },
+          list: { type: ['array', 'null'], items: { type: ['string', 'null'] } },
+          union: { anyOf: [{ type: 'null' }, { type: 'string' }, { type: 'number' }] }
+        }
+      });
+      assert.deepStrictEqual(schema.toJSONSchema({ useBsonType: true }).required, ['trueWithMessage']);
+    });
+
+    it('uses the value set with the `required()` function (gh-16922)', function() {
+      const schema = new Schema({
+        name: String,
+        email: { type: String, required: true },
+        phone: { type: String, required: true }
+      }, { _id: false });
+      schema.path('name').required(true);
+      schema.path('email').required(false);
+      schema.path('phone').required(function() { return this.email == null; });
+
+      assert.deepStrictEqual(schema.toJSONSchema(), {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string' },
+          email: { type: ['string', 'null'] },
+          phone: { type: ['string', 'null'] }
+        }
+      });
+    });
   });
 
   it('path() clears existing child schemas (gh-15253)', async function() {

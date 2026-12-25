@@ -3984,6 +3984,28 @@ describe('model: updateOne: ', function() {
       return { Account };
     }
   });
+
+  it('does not add $setOnInsert default for $rename target path (gh-16917)', async function() {
+    const schema = new Schema({
+      name: String,
+      status: { type: String, default: 'draft' },
+      nested: {
+        a: { type: String, default: 'nested-draft' },
+        b: String
+      }
+    });
+    const Test = db.model('Test', schema);
+
+    await Test.updateOne({ name: 'x' }, { $rename: { name: 'status' } }, { upsert: true });
+    const doc = await Test.findOne({ status: 'x' });
+    assert.ok(doc);
+    assert.equal(doc.status, 'x');
+
+    await Test.updateOne({ 'nested.b': 'y' }, { $rename: { 'nested.b': 'nested.a' } }, { upsert: true });
+    const nestedDoc = await Test.findOne({ 'nested.a': 'y' });
+    assert.ok(nestedDoc);
+    assert.equal(nestedDoc.nested.a, 'y');
+  });
 });
 
 async function delay(ms) {

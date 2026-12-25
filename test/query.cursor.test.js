@@ -319,6 +319,25 @@ describe('QueryCursor', function() {
       assert.equal(doc2.name, 'Slash_next');
       assert.equal(doc2.test, 'test');
     });
+
+    it('reports errors thrown by the mapper', async function() {
+      const mapper = () => { throw new Error('map failed'); };
+
+      await assert.rejects(Model.find().cursor().map(mapper).next(), /map failed/);
+      await assert.rejects(Model.find().cursor({ transform: mapper }).next(), /map failed/);
+      await assert.rejects(Model.find().cursor().map(mapper).eachAsync(() => {}), /map failed/);
+      await assert.rejects(async() => {
+        // eslint-disable-next-line no-unused-vars
+        for await (const doc of Model.find().cursor().map(mapper)) {
+          // Should not get here
+        }
+      }, /map failed/);
+
+      const stream = Model.find().cursor().map(mapper);
+      stream.resume();
+      const [err] = await once(stream, 'error');
+      assert.strictEqual(err.message, 'map failed');
+    });
   });
 
   describe('#eachAsync()', function() {

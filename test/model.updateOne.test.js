@@ -804,6 +804,29 @@ describe('model: updateOne:', function() {
       assert.strictEqual(doc.tags, 'a');
     });
 
+    it('setDefaultsOnInsert skips defaults for $rename target paths', async function() {
+      const schema = new Schema({
+        name: String,
+        status: { type: String, default: 'draft' },
+        nested: {
+          a: { type: String, default: 'nested default' },
+          b: String
+        }
+      });
+      const Test = db.model('Test', schema);
+
+      await Test.updateOne({ name: 'x' }, { $rename: { name: 'status' } }, { upsert: true });
+      let doc = await Test.findOne({ status: 'x' }).lean();
+      assert.ok(doc);
+      assert.strictEqual(doc.name, undefined);
+
+      await Test.updateOne({ 'nested.b': 'y' }, { $rename: { 'nested.b': 'nested.a' } }, { upsert: true });
+      doc = await Test.findOne({ 'nested.a': 'y' }).lean();
+      assert.ok(doc);
+      assert.strictEqual(doc.nested.b, undefined);
+      assert.strictEqual(doc.status, 'draft');
+    });
+
     it('avoids nested paths if setting parent path (gh-4911)', function(done) {
       const EmbeddedSchema = mongoose.Schema({
         embeddedField: String

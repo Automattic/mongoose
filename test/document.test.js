@@ -883,6 +883,32 @@ describe('document', function() {
       assert.deepStrictEqual(myModel.toObject().foo, {});
     });
 
+    it('does not minimize out values returned by a subdocument transform', function() {
+      const transform = (doc, ret) => ret.value;
+      const valueSchema = Schema({ value: Schema.Types.Mixed }, {
+        _id: false,
+        toObject: { transform },
+        toJSON: { transform }
+      });
+      const Test = db.model('Test', Schema({
+        nested: valueSchema,
+        map: { type: Map, of: valueSchema }
+      }));
+
+      for (const value of [42, 0, true, false, '', null, new Date('2026-06-01'), []]) {
+        const doc = new Test({ nested: { value }, map: { key: { value } } });
+
+        assert.deepStrictEqual(doc.toObject().nested, value);
+        assert.deepStrictEqual(doc.toObject({ flattenMaps: true }).map, { key: value });
+        assert.deepStrictEqual(doc.toJSON().nested, value);
+        assert.deepStrictEqual(doc.toJSON().map, { key: value });
+      }
+
+      const doc = new Test({ nested: { value: {} } });
+      assert.strictEqual(doc.toObject().nested, undefined);
+      assert.strictEqual(doc.toJSON().nested, undefined);
+    });
+
     it('should propagate toObject to implicitly created schemas (gh-13599) (gh-13325)', async function() {
       const transformCalls = [];
       const userSchema = Schema({

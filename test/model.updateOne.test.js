@@ -634,6 +634,86 @@ describe('model: updateOne:', function() {
     assert.strictEqual(0, doc.arr.length);
   });
 
+  describe('update validators on the values of a map', function() {
+    const validate = (Model, update, options) => {
+      return Model.updateOne({}, update, { runValidators: true, ...options }).then(() => null, err => err);
+    };
+
+    it('runs the validators of the values when setting a whole map', async function() {
+      const Test = db.model('Test', new Schema({
+        scores: { type: Map, of: { type: Number, min: 0 } },
+        labels: { type: Map, of: { type: String, enum: ['a', 'b'], required: true } },
+        nested: { scores: { type: Map, of: { type: Number, min: 0 } } }
+      }));
+
+      let err = await validate(Test, { $set: { scores: { math: -1, art: 5 } } });
+      assert.ok(err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['scores.math']);
+      assert.equal(err.errors['scores.math'].kind, 'min');
+
+      err = await validate(Test, { scores: new Map([['math', -1]]) });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['scores.math']);
+
+      err = await validate(Test, { $set: { labels: { x: 'zzz', y: null, z: 'a' } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}).sort(), ['labels.x', 'labels.y']);
+      assert.equal(err.errors['labels.x'].kind, 'enum');
+      assert.equal(err.errors['labels.y'].kind, 'required');
+
+      err = await validate(Test, { $set: { 'nested.scores': { math: -1 } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['nested.scores.math']);
+
+      err = await validate(Test, { $setOnInsert: { scores: { math: -1 } } }, { upsert: true });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['scores.math']);
+
+      err = await Test.findOneAndUpdate({}, { scores: { math: -1 } }, { runValidators: true }).then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['scores.math']);
+
+      assert.ifError(await validate(Test, { $set: { scores: { math: 1 }, labels: { x: 'a' } } }));
+      assert.ifError(await validate(Test, { $set: { scores: {} } }));
+      assert.ifError(await validate(Test, { $unset: { scores: 1 } }));
+    });
+
+    it('runs the validators of maps of subdocuments and of arrays', async function() {
+      const Test = db.model('Test', new Schema({
+        people: { type: Map, of: new Schema({ age: { type: Number, min: 0 } }, { _id: false }) },
+        lists: { type: Map, of: [{ type: Number, min: 0 }] }
+      }));
+
+      let err = await validate(Test, { $set: { people: { ann: { age: -1 }, bob: { age: 1 } } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['people.ann.age']);
+
+      err = await validate(Test, { $set: { lists: { a: [1, -2] } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['lists.a.1']);
+    });
+
+    it('runs the validators of a map set underneath a subdocument once', async function() {
+      let calls = 0;
+      const childSchema = new Schema({
+        scores: { type: Map, of: { type: Number, validate: v => { ++calls; return v >= 0; } } }
+      }, { _id: false });
+      const Test = db.model('Test', new Schema({ child: childSchema }));
+
+      let err = await validate(Test, { $set: { 'child.scores': { math: -1 } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['child.scores.math']);
+      assert.equal(calls, 1);
+
+      calls = 0;
+      err = await validate(Test, { $set: { child: { scores: { math: -1 } } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['child.scores.math']);
+      assert.equal(calls, 1);
+    });
+
+    it('still runs the validators of the map itself', async function() {
+      const Test = db.model('Test', new Schema({
+        scores: { type: Map, of: Number, validate: { validator: v => v.size < 2, message: 'too many' } }
+      }));
+
+      const err = await validate(Test, { $set: { scores: { a: 1, b: 2 } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['scores']);
+      assert.equal(err.errors['scores'].message, 'too many');
+    });
+  });
+
   describe('defaults and validators (gh-860)', function() {
     it('applies defaults on upsert', async function() {
       const s = new Schema({ topping: { type: String, default: 'bacon' }, base: String });

@@ -1270,6 +1270,45 @@ describe('document', function() {
     assert.deepEqual(obj, { numbers: [], oids: [], em: [] });
   });
 
+  describe('validate() with a string of paths', function() {
+    let Test;
+
+    beforeEach(function() {
+      const schema = new Schema({
+        name: { type: String, required: true },
+        age: { type: Number, max: 10 },
+        email: { type: String, required: true }
+      });
+      Test = db.model('Test', schema);
+    });
+
+    it('validates only the given path', async function() {
+      const doc = new Test({ age: 50 });
+
+      const err = await doc.validate('age').then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['age']);
+
+      doc.age = 5;
+      await doc.validate('age');
+    });
+
+    it('validates only the given space-delimited paths', async function() {
+      const doc = new Test({ age: 50 });
+
+      const err = await doc.validate('age name').then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err.errors).sort(), ['age', 'name']);
+    });
+
+    it('validates the same paths as an array of paths', async function() {
+      const doc = new Test({ age: 50 });
+
+      const fromString = await doc.validate('name').then(() => null, err => err);
+      const fromArray = await doc.validate(['name']).then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(fromString.errors), ['name']);
+      assert.deepStrictEqual(Object.keys(fromArray.errors), ['name']);
+    });
+  });
+
   describe('Errors', function() {
     it('MongooseErrors should be instances of Error (gh-209)', function() {
       const MongooseError = require('../lib/error');

@@ -9700,6 +9700,35 @@ describe('Model', function() {
       assert.equal(res.members[1].lowercase, 'steve');
     });
 
+    it('handles virtuals in subdocuments inside maps', async function() {
+      const userSchema = new Schema({
+        name: String
+      });
+      userSchema.virtual('uppercase').get(function() {
+        return this.name.toUpperCase();
+      });
+      const teamSchema = new Schema({
+        users: { type: Map, of: userSchema }
+      });
+      const groupSchema = new Schema({
+        leaders: { type: Map, of: userSchema },
+        nested: { leaders: { type: Map, of: userSchema } },
+        teams: [teamSchema]
+      });
+      const Group = db.model('Group', groupSchema);
+
+      const res = Group.applyVirtuals({
+        leaders: { main: { name: 'Bill' } },
+        nested: { leaders: new Map([['main', { name: 'John' }]]) },
+        teams: [{ users: { a: { name: 'Steve' } } }, {}, { users: { b: null } }]
+      });
+      assert.strictEqual(res.leaders.main.uppercase, 'BILL');
+      assert.strictEqual(res.nested.leaders.get('main').uppercase, 'JOHN');
+      assert.strictEqual(res.teams[0].users.a.uppercase, 'STEVE');
+      assert.strictEqual(res.teams[1].users, undefined);
+      assert.strictEqual(res.teams[2].users.b, null);
+    });
+
     it('handles virtuals on nested paths', async function() {
       const userSchema = new Schema({
         name: {

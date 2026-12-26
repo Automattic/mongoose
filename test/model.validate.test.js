@@ -4,6 +4,8 @@ const start = require('./common');
 
 const assert = require('assert');
 
+const get = require('../lib/helpers/get');
+
 const mongoose = start.mongoose;
 const Schema = mongoose.Schema;
 
@@ -337,5 +339,72 @@ describe('model: validate: ', function() {
     assert.deepEqual(Object.keys(err.errors).sort(), ['invalidPath1', 'invalidPath2']);
     assert.equal(err.errors['invalidPath1'].name, 'CastError');
     assert.equal(err.errors['invalidPath2'].name, 'CastError');
+  });
+
+  describe('maps', function() {
+    it('does not report the required value type of a map that has no such value', async function() {
+      const Model = mongoose.model('Test', new Schema({
+        name: String,
+        labels: { type: Map, of: { type: String, required: true } }
+      }));
+
+      await Model.validate({ name: 'test' });
+      await Model.validate({ name: 'test', labels: {} });
+      const obj = await Model.validate({ name: 'test', labels: { env: 'prod' } });
+      assert.equal(get(obj, 'labels.env'), 'prod');
+    });
+
+    it('runs the validators of the values of a map', async function() {
+      const Model = mongoose.model('Test', new Schema({
+        scores: { type: Map, of: { type: Number, min: 0 } },
+        labels: { type: Map, of: { type: String, required: true } },
+        nested: { colors: { type: Map, of: { type: String, enum: ['red', 'blue'] } } }
+      }));
+
+      const err = await Model.validate({
+        scores: { math: -1, art: 5 },
+        labels: { env: null },
+        nested: { colors: { sky: 'green', sea: 'blue' } }
+      }).then(() => null, err => err);
+
+      assert.ok(err);
+      assert.deepStrictEqual(
+        Object.keys(err.errors).sort(),
+        ['labels.env', 'nested.colors.sky', 'scores.math']
+      );
+      assert.equal(err.errors['scores.math'].kind, 'min');
+      assert.equal(err.errors['labels.env'].kind, 'required');
+      assert.equal(err.errors['nested.colors.sky'].kind, 'enum');
+    });
+
+    it('runs the validators of maps of subdocuments and of arrays', async function() {
+      const Model = mongoose.model('Test', new Schema({
+        people: { type: Map, of: new Schema({ age: { type: Number, min: 0 } }, { _id: false }) },
+        lists: { type: Map, of: [{ type: Number, min: 0 }] }
+      }));
+
+      const err = await Model.validate({
+        people: { ann: { age: -1 }, bob: { age: 1 } },
+        lists: { a: [1, -2] }
+      }).then(() => null, err => err);
+
+      assert.ok(err);
+      assert.deepStrictEqual(Object.keys(err.errors).sort(), ['lists.a.1', 'people.ann.age']);
+    });
+
+    it('applies the paths to validate and to skip to the values of a map', async function() {
+      const Model = mongoose.model('Test', new Schema({
+        name: { type: String, required: true },
+        scores: { type: Map, of: { type: Number, min: 0 } }
+      }));
+
+      await Model.validate({ scores: { math: -1 } }, { pathsToSkip: ['name', 'scores'] });
+
+      let err = await Model.validate({ scores: { math: -1 } }, ['name']).then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['name']);
+
+      err = await Model.validate({ scores: { math: -1 } }, ['scores']).then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['scores.math']);
+    });
   });
 });

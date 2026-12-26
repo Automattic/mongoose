@@ -1829,6 +1829,18 @@ describe('schema', function() {
       assert.ok(schema.path('other'));
     });
 
+    it('drops child schemas under a removed nested path', function() {
+      const child = new Schema({ name: String });
+      const schema = new Schema({
+        group: { members: [child], byName: { type: Map, of: child } },
+        groupOwner: child
+      });
+
+      schema.remove('group');
+
+      assert.deepStrictEqual(schema.childSchemas.map(c => c.path), ['groupOwner']);
+    });
+
     it('removes an array of paths', function() {
       this.schema.remove(['e', 'f', 'g']);
       assert.strictEqual(this.schema.path('e'), undefined);
@@ -2574,6 +2586,19 @@ describe('schema', function() {
   });
 
   describe('omit() (gh-12931)', function() {
+    it('does not apply timestamps to an omitted subdocument', function() {
+      const child = new Schema({ name: String }, { timestamps: true });
+      const schema = new Schema({ child, children: [child] });
+      const Test = db.model('Test', schema.omit(['child']));
+      const obj = { child: {}, children: [{}] };
+
+      Test.applyTimestamps(obj);
+
+      assert.deepStrictEqual(obj.child, {});
+      assert.ok(obj.children[0].createdAt instanceof Date);
+      assert.strictEqual(schema.childSchemas.length, 2);
+    });
+
     it('removes the values subpath of a map', function() {
       const schema = new Schema({
         m: { type: Map, of: Number },

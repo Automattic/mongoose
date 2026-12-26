@@ -9770,6 +9770,38 @@ describe('Model', function() {
       assert.strictEqual(res.name.lastLower, 'gates');
     });
 
+    it('supports subdocument virtuals in the array of virtuals to apply', async function() {
+      const userSchema = new Schema({
+        name: String
+      });
+      userSchema.virtual('lowercase').get(function() {
+        return this.name.toLowerCase();
+      });
+      userSchema.virtual('uppercase').get(function() {
+        return this.name.toUpperCase();
+      });
+      const groupSchema = new Schema({
+        name: String,
+        leader: userSchema,
+        members: [userSchema]
+      });
+      groupSchema.virtual('uppercase').get(function() {
+        return this.name.toUpperCase();
+      });
+      const Group = db.model('Group', groupSchema);
+
+      const res = Group.applyVirtuals({
+        name: 'Microsoft',
+        leader: { name: 'Bill' },
+        members: [{ name: 'John' }]
+      }, ['uppercase', 'leader.uppercase', 'members.lowercase']);
+      assert.strictEqual(res.uppercase, 'MICROSOFT');
+      assert.strictEqual(res.leader.uppercase, 'BILL');
+      assert.strictEqual(res.leader.lowercase, undefined);
+      assert.strictEqual(res.members[0].lowercase, 'john');
+      assert.strictEqual(res.members[0].uppercase, undefined);
+    });
+
     it('sets populate virtuals to `null` if `justOne`', async function() {
       const userSchema = new Schema({
         name: {

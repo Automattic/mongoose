@@ -4677,6 +4677,172 @@ describe('schema', function() {
       assert.ok(!validate({ _id: '0'.repeat(24), level: 1, status: 'maybe' }));
       assert.ok(!validate({ _id: '0'.repeat(24), level: 3 }));
     });
+
+    it('emits built-in string and number validators (gh-16940)', async function() {
+      const schema = new Schema({
+        name: { type: String, minlength: 2, maxlength: 10, match: /^[a-z]+$/ },
+        unicodeTag: { type: String, minLength: 1, maxLength: 5, match: /^[a-z]+$/u },
+        age: { type: Number, min: 18, max: 120 },
+        score: { type: Number, min: [0, 'too low'], max: [100, 'too high'] }
+      }, { autoCreate: false, autoIndex: false });
+
+      assert.deepStrictEqual(schema.toJSONSchema(), {
+        type: 'object',
+        required: ['_id'],
+        properties: {
+          name: {
+            type: ['string', 'null'],
+            minLength: 2,
+            maxLength: 10,
+            pattern: '^[a-z]+$'
+          },
+          unicodeTag: {
+            type: ['string', 'null'],
+            minLength: 1,
+            maxLength: 5,
+            pattern: '^[a-z]+$'
+          },
+          age: {
+            type: ['number', 'null'],
+            minimum: 18,
+            maximum: 120
+          },
+          score: {
+            type: ['number', 'null'],
+            minimum: 0,
+            maximum: 100
+          },
+          _id: {
+            type: 'string',
+            pattern: '^[A-Fa-f0-9]{24}$'
+          }
+        }
+      });
+
+      assert.deepStrictEqual(schema.toJSONSchema({ useBsonType: true }), {
+        required: ['_id'],
+        properties: {
+          name: {
+            bsonType: ['string', 'null'],
+            minLength: 2,
+            maxLength: 10,
+            pattern: '^[a-z]+$'
+          },
+          unicodeTag: {
+            bsonType: ['string', 'null'],
+            minLength: 1,
+            maxLength: 5,
+            pattern: '^[a-z]+$'
+          },
+          age: {
+            bsonType: ['number', 'null'],
+            minimum: 18,
+            maximum: 120
+          },
+          score: {
+            bsonType: ['number', 'null'],
+            minimum: 0,
+            maximum: 100
+          },
+          _id: {
+            bsonType: 'objectId'
+          }
+        }
+      });
+
+      const ajv = new Ajv();
+      const validate = ajv.compile(schema.toJSONSchema());
+
+      assert.ok(validate({ _id: '0'.repeat(24), name: 'alice', age: 25, score: 0 }));
+      assert.ok(validate({ _id: '0'.repeat(24), name: null, age: null, score: null }));
+      assert.ok(!validate({ _id: '0'.repeat(24), name: 'x', age: 25 }));
+      assert.ok(!validate({ _id: '0'.repeat(24), name: 'abcdefghijk', age: 25 }));
+      assert.ok(!validate({ _id: '0'.repeat(24), name: 'Alice1', age: 25 }));
+      assert.ok(!validate({ _id: '0'.repeat(24), name: 'alice', age: 5 }));
+      assert.ok(!validate({ _id: '0'.repeat(24), name: 'alice', age: 150 }));
+
+      await db.createCollection(collectionName, {
+        validator: {
+          $jsonSchema: schema.toJSONSchema({ useBsonType: true })
+        }
+      });
+      const Test = db.model('Test', schema, collectionName);
+
+      await Test.create({ name: 'alice', age: 25, score: 0 });
+      await Test.create({ name: null, age: null, score: null });
+
+      await assert.rejects(
+        Test.create([{ name: 'x', age: 25 }], { validateBeforeSave: false }),
+        /MongoServerError: Document failed validation/
+      );
+      await assert.rejects(
+        Test.create([{ name: 'alice', age: 5 }], { validateBeforeSave: false }),
+        /MongoServerError: Document failed validation/
+      );
+    });
+
+    it('skips match regexps with flags other than u and handles multiple match validators (gh-16940)', function() {
+      const schema = new Schema({
+        caseInsensitive: { type: String, match: /^[a-z]+$/i },
+        multiline: { type: String, match: /^foo/m },
+        globalUnicode: { type: String, match: /^[a-z]+$/gu },
+        code: String
+      }, { autoCreate: false, autoIndex: false });
+
+      schema.path('code').match(/^[a-z0-9]+$/).match(/[0-9]/).match(/abc/i);
+
+      assert.deepStrictEqual(schema.toJSONSchema().properties.caseInsensitive, {
+        type: ['string', 'null']
+      });
+      assert.deepStrictEqual(schema.toJSONSchema().properties.multiline, {
+        type: ['string', 'null']
+      });
+      assert.deepStrictEqual(schema.toJSONSchema().properties.globalUnicode, {
+        type: ['string', 'null']
+      });
+      assert.deepStrictEqual(schema.toJSONSchema().properties.code, {
+        type: ['string', 'null'],
+        allOf: [
+          { pattern: '^[a-z0-9]+$' },
+          { pattern: '[0-9]' }
+        ]
+      });
+
+      const ajv = new Ajv();
+      const validate = ajv.compile(schema.toJSONSchema());
+
+      assert.ok(validate({ _id: '0'.repeat(24), code: 'abc1' }));
+      assert.ok(!validate({ _id: '0'.repeat(24), code: 'abc' }));
+      assert.ok(!validate({ _id: '0'.repeat(24), code: 'ABC1' }));
+    });
+
+    it('reflects imperative validator updates, removals, and clones in toJSONSchema() (gh-16940)', function() {
+      const schema = new Schema({
+        name: String,
+        age: { type: Number, min: 10, max: 50 }
+      }, { autoCreate: false, autoIndex: false });
+
+      schema.path('name').minlength(3).maxlength(20);
+      schema.path('age').min(null);
+
+      assert.deepStrictEqual(schema.toJSONSchema().properties.name, {
+        type: ['string', 'null'],
+        minLength: 3,
+        maxLength: 20
+      });
+      assert.deepStrictEqual(schema.toJSONSchema().properties.age, {
+        type: ['number', 'null'],
+        maximum: 50
+      });
+
+      const cloned = schema.clone();
+      cloned.path('age').min(21);
+      assert.deepStrictEqual(cloned.toJSONSchema().properties.age, {
+        type: ['number', 'null'],
+        maximum: 50,
+        minimum: 21
+      });
+    });
   });
 
   it('path() clears existing child schemas (gh-15253)', async function() {

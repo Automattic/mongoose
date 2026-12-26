@@ -9232,6 +9232,44 @@ describe('Model', function() {
       obj = Test.castObject({ bars: [{ foo: 'bar' }] });
       assert.deepStrictEqual(obj.bars, [{ foo: 'bar' }]);
     });
+    it('keeps `null` values', async function() {
+      const Test = db.model('Test', mongoose.Schema({
+        name: String,
+        deletedAt: Date,
+        nested: { num: Number, deep: { num: Number } },
+        subdoc: mongoose.Schema({ num: Number }, { _id: false }),
+        tags: [String],
+        docArr: [mongoose.Schema({ num: Number }, { _id: false })],
+        map: { type: Map, of: Number }
+      }));
+
+      const allNull = {
+        name: null,
+        deletedAt: null,
+        nested: null,
+        subdoc: null,
+        tags: null,
+        docArr: null,
+        map: null
+      };
+      assert.deepStrictEqual(Test.castObject(allNull), allNull);
+
+      const nestedNull = {
+        nested: { num: null, deep: null },
+        subdoc: { num: null },
+        docArr: [null, { num: null }]
+      };
+      const ret = Test.castObject(nestedNull);
+      assert.deepStrictEqual({ ...ret, docArr: [...ret.docArr] }, nestedNull);
+
+      assert.deepStrictEqual(Test.castObject({ name: undefined, nested: { num: undefined } }), {});
+      assert.deepStrictEqual(await Test.validate({ name: 'foo', deletedAt: null }), { name: 'foo', deletedAt: null });
+
+      await Test.deleteMany({});
+      await Test.insertMany([Test.castObject({ name: 'foo', deletedAt: null })], { lean: true });
+      const doc = await Test.collection.findOne({ name: 'foo' });
+      assert.strictEqual(doc.deletedAt, null);
+    });
   });
 
   it('works if passing class that extends Document to `loadClass()` (gh-12254)', async function() {

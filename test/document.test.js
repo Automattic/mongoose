@@ -904,9 +904,13 @@ describe('document', function() {
         assert.deepStrictEqual(doc.toJSON().map, { key: value });
       }
 
-      const doc = new Test({ nested: { value: {} } });
-      assert.strictEqual(doc.toObject().nested, undefined);
-      assert.strictEqual(doc.toJSON().nested, undefined);
+      class Empty {}
+      for (const value of [{}, new Empty()]) {
+        const doc = new Test({ nested: { value } });
+
+        assert.strictEqual(doc.toObject().nested, undefined);
+        assert.strictEqual(doc.toJSON().nested, undefined);
+      }
     });
 
     it('should propagate toObject to implicitly created schemas (gh-13599) (gh-13325)', async function() {

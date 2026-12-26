@@ -2591,6 +2591,56 @@ describe('schema', function() {
       assert.deepStrictEqual(Test.find({ 'm.k': '42' }).cast(Test), { 'm.k': '42' });
     });
 
+    it('removes the indexes that include an omitted path', function() {
+      const schema = new Schema({
+        a: String,
+        b: String,
+        c: String,
+        nested: { x: String, y: String },
+        child: new Schema({ q: String }, { _id: false })
+      }, { autoCreate: false, autoIndex: false });
+      schema.index({ a: 1, b: 1 });
+      schema.index({ c: 1 });
+      schema.index({ 'nested.x': 1 });
+      schema.index({ 'nested.y': 1, c: 1 });
+      schema.index({ 'child.q': 1 });
+      schema.index({ ab: 1 });
+      const indexedFields = schema => schema.indexes().map(index => index[0]);
+
+      assert.deepStrictEqual(indexedFields(schema.omit(['a', 'child'])), [
+        { c: 1 },
+        { 'nested.x': 1 },
+        { 'nested.y': 1, c: 1 },
+        { ab: 1 }
+      ]);
+      assert.deepStrictEqual(indexedFields(schema.omit(['nested.x', 'b'])), [
+        { c: 1 },
+        { 'nested.y': 1, c: 1 },
+        { 'child.q': 1 },
+        { ab: 1 }
+      ]);
+      assert.deepStrictEqual(indexedFields(schema.omit(['nested'])), [
+        { a: 1, b: 1 },
+        { c: 1 },
+        { 'child.q': 1 },
+        { ab: 1 }
+      ]);
+      // A path that is not in the schema removes nothing
+      assert.equal(schema.omit(['ab']).indexes().length, 6);
+      // The original schema is untouched
+      assert.equal(schema.indexes().length, 6);
+    });
+
+    it('remove() removes the indexes that include the removed path', function() {
+      const schema = new Schema({ a: String, b: String, c: String });
+      schema.index({ a: 1, b: 1 });
+      schema.index({ c: 1 }, { unique: true });
+
+      schema.remove('a');
+
+      assert.deepStrictEqual(schema.indexes(), [[{ c: 1 }, { unique: true }]]);
+    });
+
     it('removes the paths of an omitted subdocument (gh-16520)', function() {
       const schema = new Schema({
         child: new Schema({ name: String, nested: { x: Number } }, { _id: false }),

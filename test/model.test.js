@@ -8906,6 +8906,60 @@ describe('Model', function() {
   });
 
   describe('Model.applyDefaults (gh-11945)', function() {
+    describe('maps', function() {
+      const subSchema = new Schema({ n: { type: Number, default: 5 } }, { _id: false });
+
+      it('does not add a `$*` key to maps', function() {
+        const Test = db.model('Test', new Schema({
+          nums: { type: Map, of: { type: Number, default: 7 } },
+          arrs: { type: Map, of: [subSchema] },
+          subs: { type: Map, of: { type: subSchema, default: () => ({}) } },
+          nested: { m: { type: Map, of: { type: Number, default: 7 } } }
+        }, { _id: false }));
+
+        assert.deepStrictEqual(Test.applyDefaults({}), { nested: {} });
+        assert.deepStrictEqual(
+          Test.applyDefaults({ nums: { a: 1 }, arrs: {}, subs: {}, nested: { m: {} } }),
+          { nums: { a: 1 }, arrs: {}, subs: {}, nested: { m: {} } }
+        );
+      });
+
+      it('applies defaults to subdocuments in maps', function() {
+        const Test = db.model('Test', new Schema({
+          subs: { type: Map, of: subSchema },
+          arrs: { type: Map, of: [subSchema] },
+          maps: { type: Map, of: { type: Map, of: subSchema } },
+          nested: { m: { type: Map, of: subSchema } }
+        }, { _id: false }));
+
+        const obj = {
+          subs: { a: {}, b: { n: 1 }, c: null },
+          arrs: { a: [{}] },
+          maps: { a: { b: {} } },
+          nested: { m: { a: {} } }
+        };
+        Test.applyDefaults(obj);
+
+        assert.deepStrictEqual(obj, {
+          subs: { a: { n: 5 }, b: { n: 1 }, c: null },
+          arrs: { a: [{ n: 5 }] },
+          maps: { a: { b: { n: 5 } } },
+          nested: { m: { a: { n: 5 } } }
+        });
+      });
+
+      it('applies defaults to subdocuments in a `Map` instance', function() {
+        const Test = db.model('Test', new Schema({
+          subs: { type: Map, of: subSchema }
+        }, { _id: false }));
+
+        const obj = { subs: new Map([['a', {}]]) };
+        Test.applyDefaults(obj);
+
+        assert.deepStrictEqual(obj, { subs: new Map([['a', { n: 5 }]]) });
+      });
+    });
+
     it('applies defaults to POJOs', function() {
       const Test = db.model('Test', mongoose.Schema({
         _id: false,

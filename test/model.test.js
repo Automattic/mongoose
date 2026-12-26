@@ -7270,6 +7270,30 @@ describe('Model', function() {
 
   });
 
+  it('retains atomics of arrays in subdocuments after failed `save()`', async function() {
+    const childSchema = new Schema({ tags: [String] }, { _id: false });
+    const Test = db.model('Test', new Schema({ child: childSchema, children: [childSchema] }));
+
+    const doc = await Test.create({ child: { tags: ['a'] }, children: [{ tags: ['a'] }] });
+
+    doc.child.tags.push('b');
+    doc.children[0].tags.pull('a');
+    const stub = sinon.stub(Test.collection, 'updateOne').rejects(new Error('save failed'));
+    try {
+      await assert.rejects(doc.save(), /save failed/);
+    } finally {
+      stub.restore();
+    }
+
+    doc.child.tags.push('c');
+    doc.children[0].tags.push('d');
+    await doc.save();
+
+    const fromDb = await Test.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.child.tags, ['a', 'b', 'c']);
+    assert.deepStrictEqual(fromDb.children[0].tags, ['d']);
+  });
+
   it('doesnt wipe out changes made while `save()` is in flight (gh-9327)', async function() {
     const schema = new Schema({ num1: Number, num2: Number });
     const Test = db.model('Test', schema);

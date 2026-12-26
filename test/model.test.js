@@ -9804,6 +9804,26 @@ describe('Model', function() {
       assert.strictEqual(res.fullName, 'Bill Gates');
       assert.strictEqual(res.friend, null);
     });
+
+    it('handles a nested path that is null', async function() {
+      const userSchema = new Schema({
+        name: { first: String, last: String }
+      });
+      userSchema.virtual('name.full').get(function() {
+        return this.name?.first == null ? null : this.name.first + ' ' + this.name.last;
+      });
+      const User = db.model('User', userSchema);
+
+      const doc = User.hydrate({ name: null });
+      assert.deepStrictEqual(doc.toObject({ virtuals: true }).name, { full: null });
+
+      assert.deepStrictEqual(User.applyVirtuals({ name: null }).name, { full: null });
+      assert.deepStrictEqual(User.applyVirtuals({}).name, { full: null });
+      assert.deepStrictEqual(
+        User.applyVirtuals({ name: { first: 'Bill', last: 'Gates' } }).name,
+        { first: 'Bill', last: 'Gates', full: 'Bill Gates' }
+      );
+    });
   });
 
   describe('applyTimestamps', function() {

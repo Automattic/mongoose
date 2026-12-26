@@ -1093,6 +1093,82 @@ describe('timestamps', function() {
     const doc = await Test.create({ items: [{ kind: 'WithChild', child: { name: 'foo' } }] });
     assert.ok(doc.items[0].child.createdAt);
   });
+
+  describe('`timestamps: false` query option with subdocuments', function() {
+    let Test;
+    let doc;
+    const start = new Date('2020-01-01');
+
+    beforeEach(async function() {
+      const childSchema = new Schema({ count: Number }, { timestamps: true });
+      const schema = new Schema({ name: String, child: childSchema, children: [childSchema] }, { timestamps: true });
+      Test = db.model('Test', schema);
+
+      const child = { count: 1, createdAt: start, updatedAt: start };
+      doc = await Test.create({ name: 'test', child, children: [child] });
+    });
+
+    it('does not set updatedAt on the subdocuments that the update modifies', async function() {
+      await Test.updateOne(
+        { _id: doc._id },
+        { $set: { name: 'changed', 'child.count': 2, 'children.0.count': 2 } },
+        { timestamps: false }
+      );
+      let res = await Test.findById(doc._id).orFail();
+      assert.equal(res.child.count, 2);
+      assert.equal(res.children[0].count, 2);
+      assert.equal(res.updatedAt.valueOf(), doc.updatedAt.valueOf());
+      assert.equal(res.child.updatedAt.valueOf(), start.valueOf());
+      assert.equal(res.children[0].updatedAt.valueOf(), start.valueOf());
+
+      res = await Test.findOneAndUpdate(
+        { _id: doc._id },
+        { 'child.count': 3 },
+        { timestamps: false, returnDocument: 'after' }
+      ).orFail();
+      assert.equal(res.child.count, 3);
+      assert.equal(res.child.updatedAt.valueOf(), start.valueOf());
+
+      await Test.updateMany({}, { $set: { 'children.$[].count': 4 } }, { timestamps: false });
+      res = await Test.findById(doc._id).orFail();
+      assert.equal(res.children[0].count, 4);
+      assert.equal(res.children[0].updatedAt.valueOf(), start.valueOf());
+    });
+
+    it('allows overwriting the timestamps of subdocuments', async function() {
+      const date = new Date('2021-06-01');
+      await Test.updateOne(
+        { _id: doc._id },
+        { $set: { 'child.updatedAt': date, 'children.0.updatedAt': date } },
+        { timestamps: false }
+      );
+      const res = await Test.findById(doc._id).orFail();
+      assert.equal(res.child.updatedAt.valueOf(), date.valueOf());
+      assert.equal(res.children[0].updatedAt.valueOf(), date.valueOf());
+    });
+
+    it('does not set timestamps on new subdocuments', async function() {
+      await Test.updateOne(
+        { _id: doc._id },
+        { $set: { child: { count: 5 } }, $push: { children: { count: 5 } } },
+        { timestamps: false }
+      );
+      const res = await Test.findById(doc._id).orFail();
+      assert.equal(res.child.count, 5);
+      assert.strictEqual(res.child.updatedAt, undefined);
+      assert.strictEqual(res.child.createdAt, undefined);
+      assert.equal(res.children[1].count, 5);
+      assert.strictEqual(res.children[1].updatedAt, undefined);
+      assert.strictEqual(res.children[1].createdAt, undefined);
+    });
+
+    it('still sets timestamps on subdocuments without the option', async function() {
+      await Test.updateOne({ _id: doc._id }, { $set: { 'child.count': 2 }, $push: { children: { count: 5 } } });
+      const res = await Test.findById(doc._id).orFail();
+      assert.ok(res.child.updatedAt > start);
+      assert.ok(res.children[1].createdAt > start);
+    });
+  });
 });
 
 async function delay(ms) {

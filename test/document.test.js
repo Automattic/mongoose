@@ -12325,6 +12325,84 @@ describe('document', function() {
       const check = await Test.findOne();
       assert.equal(check.coins, 3000);
     });
+
+    it('does not re-send saved increments when calling $inc() again after save()', async function() {
+      const Test = db.model('Test', new Schema({ num: Number, big: BigInt }));
+      const { _id } = await Test.create({ num: 0, big: 0n });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('num', 1);
+      doc.$inc('big', 1n);
+      await doc.save();
+
+      doc.$inc('num', 2);
+      doc.$inc('big', 2n);
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { num: 2, big: 2n } });
+      await doc.save();
+
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.num, 3);
+      assert.strictEqual(res.big, 3n);
+    });
+
+    it('does not re-send saved increments after bulkSave()', async function() {
+      const Test = db.model('Test', new Schema({ num: Number }));
+      const { _id } = await Test.create({ num: 0 });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('num', 1);
+      await Test.bulkSave([doc]);
+      doc.$inc('num', 2);
+      await Test.bulkSave([doc]);
+
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.num, 3);
+    });
+
+    it('still sends $inc when retrying after a failed save()', async function() {
+      const Test = db.model('Test', new Schema({ num: Number }));
+      const { _id } = await Test.create({ num: 1 });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('num', 2);
+      await Test.deleteOne({ _id });
+      await assert.rejects(doc.save(), { name: 'DocumentNotFoundError' });
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { num: 2 } });
+
+      await Test.create({ _id, num: 10 });
+      await doc.save();
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.num, 12);
+    });
+
+    it('restores increments with $restoreModifiedPathsSnapshot()', async function() {
+      const Test = db.model('Test', new Schema({ num: Number }));
+      const { _id } = await Test.create({ num: 0 });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('num', 1);
+      const snapshot = doc.$createModifiedPathsSnapshot();
+      await doc.save();
+      doc.$restoreModifiedPathsSnapshot(snapshot);
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { num: 1 } });
+    });
+
+    it('keeps increments excluded by `pathsToSave` for the next save()', async function() {
+      const Test = db.model('Test', new Schema({ saved: Number, unsaved: Number }));
+      const { _id } = await Test.create({ saved: 0, unsaved: 0 });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('saved', 1);
+      doc.$inc('unsaved', 2);
+      await doc.save({ pathsToSave: ['saved'] });
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { unsaved: 2 } });
+
+      doc.$inc('saved', 1);
+      await doc.save();
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.saved, 2);
+      assert.strictEqual(res.unsaved, 2);
+    });
   });
 
   it('supports virtuals named `isValid` (gh-12124) (gh-6262)', async function() {

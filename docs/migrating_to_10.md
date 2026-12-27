@@ -24,6 +24,9 @@ await doc.validate();
 
 Unlike `validateSync()`, `validate()` runs validation middleware and asynchronous validators.
 
+Mongoose 10 also removes `SchemaType.prototype.doValidateSync()`; use `doValidate()`, which returns a promise.
+`Model.bulkSave()` now validates documents using `validate()`, so it also runs validation middleware and asynchronous validators.
+
 ## Empty strings throw a cast error for scalar schema types
 
 In Mongoose 10, empty strings throw a cast error for all scalar schema types other than `String`. In Mongoose 9, this behavior varied between schema types. If you need to preserve an empty string, use a `String` schema type or a custom setter or caster.

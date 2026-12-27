@@ -105,7 +105,7 @@ describe('schematype', function() {
     });
   });
 
-  it('handles function as positional message arg (gh-8360)', function() {
+  it('handles function as positional message arg (gh-8360)', async function() {
     const schema = Schema({
       name: {
         type: String,
@@ -113,7 +113,7 @@ describe('schematype', function() {
       }
     });
 
-    const err = schema.path('name').doValidateSync('test');
+    const err = await schema.path('name').doValidate('test').then(() => null, err => err);
     assert.equal(err.name, 'ValidatorError');
     assert.equal(err.message, 'name is invalid!');
   });
@@ -216,7 +216,7 @@ describe('schematype', function() {
     });
   });
 
-  it('merges default validators (gh-14070)', function() {
+  it('merges default validators (gh-14070)', async function() {
     class TestSchemaType extends mongoose.SchemaType {}
     TestSchemaType.set('validate', checkIfString);
 
@@ -228,15 +228,15 @@ describe('schematype', function() {
     assert.equal(schemaType.validators[0].validator, checkIfString);
     assert.equal(schemaType.validators[1].validator, checkIfLength2);
 
-    let err = schemaType.doValidateSync([1, 2]);
+    let err = await schemaType.doValidate([1, 2]).then(() => null, err => err);
     assert.ok(err);
     assert.equal(err.name, 'ValidatorError');
 
-    err = schemaType.doValidateSync('foo');
+    err = await schemaType.doValidate('foo').then(() => null, err => err);
     assert.ok(err);
     assert.equal(err.name, 'ValidatorError');
 
-    err = schemaType.doValidateSync('ab');
+    err = await schemaType.doValidate('ab').then(() => null, err => err);
     assert.ifError(err);
 
     function checkIfString(v) {
@@ -289,7 +289,7 @@ describe('schematype', function() {
       });
     });
   });
-  it('demonstrates the `validateAll()` function (gh-6910)', function() {
+  it('demonstrates the `validateAll()` function (gh-6910)', async function() {
     const validateSchema = new Schema({ name: String, password: String });
     validateSchema.path('name').validate({
       validator: function(v) {
@@ -314,12 +314,12 @@ describe('schematype', function() {
     assert.equal(validateSchema.path('password').validators.length, 2);
 
     const passwordPath = validateSchema.path('password');
-    assert.throws(
-      () => { throw passwordPath.doValidateSync('john', { name: 'john' }); },
+    await assert.rejects(
+      () => passwordPath.doValidate('john', { name: 'john' }),
       /password must not equal name/
     );
-    assert.throws(
-      () => { throw passwordPath.doValidateSync('short', { name: 'john' }); },
+    await assert.rejects(
+      () => passwordPath.doValidate('short', { name: 'john' }),
       /password must be at least six characters/
     );
   });

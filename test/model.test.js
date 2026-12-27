@@ -9700,6 +9700,35 @@ describe('Model', function() {
       assert.equal(res.members[1].lowercase, 'steve');
     });
 
+    it('handles virtuals in subdocuments inside maps', async function() {
+      const userSchema = new Schema({
+        name: String
+      });
+      userSchema.virtual('uppercase').get(function() {
+        return this.name.toUpperCase();
+      });
+      const teamSchema = new Schema({
+        users: { type: Map, of: userSchema }
+      });
+      const groupSchema = new Schema({
+        leaders: { type: Map, of: userSchema },
+        nested: { leaders: { type: Map, of: userSchema } },
+        teams: [teamSchema]
+      });
+      const Group = db.model('Group', groupSchema);
+
+      const res = Group.applyVirtuals({
+        leaders: { main: { name: 'Bill' } },
+        nested: { leaders: new Map([['main', { name: 'John' }]]) },
+        teams: [{ users: { a: { name: 'Steve' } } }, {}, { users: { b: null } }]
+      });
+      assert.strictEqual(res.leaders.main.uppercase, 'BILL');
+      assert.strictEqual(res.nested.leaders.get('main').uppercase, 'JOHN');
+      assert.strictEqual(res.teams[0].users.a.uppercase, 'STEVE');
+      assert.strictEqual(res.teams[1].users, undefined);
+      assert.strictEqual(res.teams[2].users.b, null);
+    });
+
     it('handles virtuals on nested paths', async function() {
       const userSchema = new Schema({
         name: {
@@ -9805,32 +9834,24 @@ describe('Model', function() {
       assert.strictEqual(res.friend, null);
     });
 
-    it('handles subdocuments in maps', async function() {
-      const itemSchema = new Schema({ price: Number }, { _id: false });
-      itemSchema.virtual('double').get(function() {
-        return this.price * 2;
-      });
-      const cartSchema = new Schema({ items: { type: Map, of: itemSchema } }, { _id: false });
+    it('handles a nested path that is null', async function() {
       const userSchema = new Schema({
-        items: { type: Map, of: itemSchema },
-        cart: cartSchema,
-        carts: [cartSchema]
+        name: { first: String, last: String }
+      });
+      userSchema.virtual('name.full').get(function() {
+        return this.name?.first == null ? null : this.name.first + ' ' + this.name.last;
       });
       const User = db.model('User', userSchema);
 
-      const res = User.applyVirtuals({
-        items: { a: { price: 1 }, b: { price: 2 } },
-        cart: { items: { c: { price: 3 } } },
-        carts: [{ items: { d: { price: 4 } } }, { items: new Map([['e', { price: 5 }]]) }, {}]
-      });
-      assert.strictEqual(res.items.a.double, 2);
-      assert.strictEqual(res.items.b.double, 4);
-      assert.strictEqual(res.cart.items.c.double, 6);
-      assert.strictEqual(res.carts[0].items.d.double, 8);
-      assert.strictEqual(res.carts[1].items.get('e').double, 10);
-      assert.deepStrictEqual(res.carts[2], {});
+      const doc = User.hydrate({ name: null });
+      assert.deepStrictEqual(doc.toObject({ virtuals: true }).name, { full: null });
 
-      assert.deepStrictEqual(User.applyVirtuals({ items: {}, cart: { items: null } }), { items: {}, cart: { items: null }, id: null });
+      assert.deepStrictEqual(User.applyVirtuals({ name: null }).name, { full: null });
+      assert.deepStrictEqual(User.applyVirtuals({}).name, { full: null });
+      assert.deepStrictEqual(
+        User.applyVirtuals({ name: { first: 'Bill', last: 'Gates' } }).name,
+        { first: 'Bill', last: 'Gates', full: 'Bill Gates' }
+      );
     });
   });
 

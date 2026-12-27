@@ -701,6 +701,17 @@ describe('model', function() {
       assert.deepEqual(diff2, { toCreate: [], toDrop: [] });
     });
 
+    it('should not re-create a compound text index with a descending key, using syncIndexes', async function() {
+      const schema = new Schema({ title: String, createdAt: Date }, { autoIndex: false });
+      schema.index({ title: 'text', createdAt: -1 });
+
+      const TestModel = db.model('Test', schema);
+      await TestModel.syncIndexes();
+
+      assert.deepEqual(await TestModel.diffIndexes(), { toCreate: [], toDrop: [] });
+      assert.deepEqual(await TestModel.syncIndexes(), []);
+    });
+
     it('cleanIndexes (gh-6676)', async function() {
 
       let M = db.model('Test', new Schema({

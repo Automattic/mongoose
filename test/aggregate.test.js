@@ -1321,6 +1321,19 @@ describe('aggregate: ', function() {
     assert.strictEqual(err.message, 'transform failed');
   });
 
+  it('closes the MongoDB driver cursor on `break` in a for/await/of loop', async function() {
+    const Test = db.model('Test', new Schema({ name: String }));
+    await Test.deleteMany({});
+    await Test.create([{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }]);
+
+    const cursor = Test.aggregate([{ $sort: { name: 1 } }]).cursor({ batchSize: 2 });
+    for await (const doc of cursor) {
+      assert.strictEqual(doc.name, 'a');
+      break;
+    }
+    assert.ok(cursor.cursor.killed);
+  });
+
   it('cursor() emits the error passed to destroy() (gh-16609)', async function() {
     const Test = db.model('Test', new Schema({ name: String }));
     await Test.create({ name: 'test1' });

@@ -1074,6 +1074,23 @@ describe('model', function() {
           assert.deepEqual(pipeline, [{ $match: { name: 'Test Event' } }]);
         });
 
+        it('filters by discriminator before limiting $rankFusion inputs', async function() {
+          const version = await start.mongodVersion();
+          if (version[0] < 8 || (version[0] === 8 && version[1] < 2)) {
+            return this.skip();
+          }
+
+          // The conversion sorts first, so filtering after the limit would return no impressions.
+          const byType = [{ $sort: { __t: 1 } }, { $limit: 1 }];
+          const pipeline = [{ $rankFusion: { input: { pipelines: { byType } } } }];
+
+          const impressions = await ImpressionEvent.aggregate(pipeline);
+          assert.deepEqual(impressions.map(doc => doc.__t), ['Impression']);
+
+          const conversions = await ConversionEvent.aggregate(pipeline).cursor().toArray();
+          assert.deepEqual(conversions.map(doc => doc.__t), ['Conversion']);
+        });
+
         it('supports metadata stages that must be first in the pipeline', async function() {
           const fromExec = await ImpressionEvent.aggregate([{ $collStats: { count: {} } }]);
           assert.equal(fromExec.length, 1);

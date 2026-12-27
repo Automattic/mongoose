@@ -12248,6 +12248,56 @@ describe('document', function() {
       });
     });
 
+    it('supports Int32, Double and BigInt paths', async function() {
+      const Test = db.model('Test', new Schema({
+        int: Schema.Types.Int32,
+        double: Schema.Types.Double,
+        big: BigInt,
+        missing: BigInt
+      }));
+      const { _id } = await Test.create({ int: 1, double: 1.5, big: 2n ** 60n });
+
+      const doc = await Test.findById(_id);
+      doc.$inc('int', 2);
+      doc.$inc('double', 0.5);
+      doc.$inc('double', 1);
+      doc.$inc('big', 5n);
+      doc.$inc('missing');
+      assert.strictEqual(doc.int, 3);
+      assert.strictEqual(doc.double.valueOf(), 3);
+      assert.strictEqual(doc.big, 2n ** 60n + 5n);
+      assert.strictEqual(doc.missing, 1n);
+      assert.deepStrictEqual(doc.$getChanges(), {
+        $inc: { int: 2, double: new mongoose.Types.Double(1.5), big: 5n, missing: 1n }
+      });
+
+      // Another update in the meantime is not overwritten
+      await Test.updateOne({ _id }, { $inc: { int: 10, double: 10, big: 10n } });
+      await doc.save();
+
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.int, 13);
+      assert.strictEqual(res.double.valueOf(), 13);
+      assert.strictEqual(res.big, 2n ** 60n + 15n);
+      assert.strictEqual(res.missing, 1n);
+      const types = await Test.collection.countDocuments({
+        _id, int: { $type: 'int' }, double: { $type: 'double' }, big: { $type: 'long' }
+      });
+      assert.strictEqual(types, 1);
+    });
+
+    it('stores CastError if the increment does not fit the type of the path', async function() {
+      const Test = db.model('Test', new Schema({ int: Schema.Types.Int32, big: BigInt }));
+      const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), int: 2 ** 31 - 1, big: 1n });
+
+      doc.$inc('int', 1);
+      doc.$inc('big', 'foobar');
+      assert.strictEqual(doc.int, 2 ** 31 - 1);
+      const err = await doc.save().then(() => null, err => err);
+      assert.strictEqual(err.errors['int'].kind, 'Int32');
+      assert.strictEqual(err.errors['big'].kind, 'BigInt');
+    });
+
     it('stores CastError if trying to $inc a non-numeric path', async function() {
       const schema = new Schema({
         prop: String

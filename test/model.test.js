@@ -9957,6 +9957,53 @@ describe('Model', function() {
       assert.ok(!('createdAt' in obj.post));
       assert.ok(obj.post.updatedAt.valueOf(), new Date('2023-06-01T18:00:00.000Z').valueOf());
     });
+
+    it('applies timestamps to subdocs defined in a discriminator schema', function() {
+      const itemSchema = new Schema({ name: String }, { _id: false, timestamps: true });
+      const Event = db.model('Event', new Schema({ title: String, venue: itemSchema }));
+      Event.discriminator('Order', new Schema({ item: itemSchema, items: [itemSchema] }));
+
+      const now = new Date('2023-06-01T18:00:00.000Z');
+      const obj = {
+        __t: 'Order',
+        venue: { name: 'a' },
+        item: { name: 'b' },
+        items: [{ name: 'c' }, { name: 'd' }]
+      };
+      Event.applyTimestamps(obj, { currentTime: () => now });
+      for (const subdoc of [obj.venue, obj.item, ...obj.items]) {
+        assert.deepStrictEqual(subdoc.createdAt, now);
+        assert.deepStrictEqual(subdoc.updatedAt, now);
+      }
+    });
+
+    it('applies timestamps to subdocs defined in an embedded discriminator schema', function() {
+      const itemSchema = new Schema({ name: String }, { _id: false, timestamps: true });
+      const shapeSchema = new Schema({ name: String }, { _id: false, discriminatorKey: 'kind' });
+      const schema = new Schema({ shape: shapeSchema, shapes: [shapeSchema] });
+      schema.path('shape').discriminator('Circle', new Schema({ center: itemSchema }, { _id: false }));
+      schema.path('shapes').discriminator('Circle', new Schema({ center: itemSchema }, { _id: false }));
+      schema.path('shapes').discriminator('Square', new Schema({ corners: [itemSchema] }, { _id: false }));
+      const Test = db.model('Test', schema);
+
+      const now = new Date('2023-06-01T18:00:00.000Z');
+      const obj = {
+        shape: { kind: 'Circle', center: { name: 'a' } },
+        shapes: [
+          { kind: 'Circle', center: { name: 'b' } },
+          { kind: 'Square', corners: [{ name: 'c' }] },
+          { name: 'no discriminator key' },
+          null
+        ]
+      };
+      Test.applyTimestamps(obj, { currentTime: () => now });
+      for (const subdoc of [obj.shape.center, obj.shapes[0].center, obj.shapes[1].corners[0]]) {
+        assert.deepStrictEqual(subdoc.createdAt, now);
+        assert.deepStrictEqual(subdoc.updatedAt, now);
+      }
+      assert.deepStrictEqual(obj.shapes[2], { name: 'no discriminator key' });
+      assert.strictEqual(obj.shapes[3], null);
+    });
   });
 
   describe('diffIndexes()', function() {

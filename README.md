@@ -170,9 +170,8 @@ Comment.path('name').set(function(v) {
 });
 
 // middleware
-Comment.pre('save', function(next) {
+Comment.pre('save', function() {
   notify(this.get('email'));
-  next();
 });
 ```
 
@@ -278,41 +277,39 @@ See the [docs](https://mongoosejs.com/docs/middleware.html) page.
 
 #### Intercepting and mutating method arguments
 
-You can intercept method arguments via middleware.
+You can intercept the arguments of your own [methods](https://mongoosejs.com/docs/guide.html#methods) via middleware.
 
-For example, this would allow you to broadcast changes about your Documents every time someone `set`s a path in your Document to a new value:
+For example, this would allow you to log every call to a `rename()` method, together with its arguments:
 
 ```js
-schema.pre('set', function(next, path, val, typel) {
-  // `this` is the current Document
-  this.emit('set', path, val);
+schema.methods.rename = async function(firstName, lastName) {
+  this.set({ firstName, lastName });
+  await this.save();
+};
 
-  // Pass control to the next pre
-  next();
+schema.pre('rename', function(firstName, lastName) {
+  // `this` is the current Document
+  console.log('rename', this._id, firstName, lastName);
 });
 ```
 
-Moreover, you can mutate the incoming `method` arguments so that subsequent middleware see different values for those arguments. To do so, just pass the new values to `next`:
+Moreover, you can mutate the incoming method arguments so that subsequent middleware and the method itself see different values for those arguments. To do so, return the new values with [`mongoose.overwriteMiddlewareArguments()`](https://mongoosejs.com/docs/api/mongoose.html#Mongoose.prototype.overwriteMiddlewareArguments()):
 
 ```js
-schema.pre(method, function firstPre(next, methodArg1, methodArg2) {
+schema.pre(method, function firstPre(methodArg1, methodArg2) {
   // Mutate methodArg1
-  next('altered-' + methodArg1.toString(), methodArg2);
+  return mongoose.overwriteMiddlewareArguments('altered-' + methodArg1.toString(), methodArg2);
 });
 
 // pre declaration is chainable
-schema.pre(method, function secondPre(next, methodArg1, methodArg2) {
+schema.pre(method, function secondPre(methodArg1, methodArg2) {
   console.log(methodArg1);
   // => 'altered-originalValOfMethodArg1'
 
   console.log(methodArg2);
   // => 'originalValOfMethodArg2'
 
-  // Passing no arguments to `next` automatically passes along the current argument values
-  // i.e., the following `next()` is equivalent to `next(methodArg1, methodArg2)`
-  // and also equivalent to, with the example method arg
-  // values, `next('altered-originalValOfMethodArg1', 'originalValOfMethodArg2')`
-  next();
+  // Returning nothing passes along the current argument values
 });
 ```
 

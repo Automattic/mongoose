@@ -2912,33 +2912,11 @@ describe('model: updateOne: ', function() {
     assert.equal(docs[1].arr.length, 1);
   });
 
-  describe('$pull with paths that are not in the schema and global `strictQuery`', function() {
-    let m;
-    let Model;
-
-    beforeEach(async function() {
-      m = new mongoose.Mongoose();
-      await m.connect(start.uri);
-
-      const eventSchema = new m.Schema({ at: Number }, { _id: false, discriminatorKey: 'kind' });
-      const schema = new m.Schema({
-        items: [new m.Schema({ sku: String, qty: Number }, { _id: false })],
-        events: [eventSchema]
-      });
-      schema.path('events').discriminator('Click', new m.Schema({ element: String }, { _id: false }));
-      Model = m.model('Test', schema);
-
-      await Model.deleteMany({});
-      await Model.create({
-        items: [{ sku: 'a', qty: 1 }, { sku: 'b', qty: 2 }],
-        events: [{ kind: 'Click', at: 1, element: 'x' }, { kind: 'Click', at: 2, element: 'y' }]
-      });
-    });
-
-    afterEach(() => m.disconnect());
-
+  describe('$pull with paths that are not in the schema and `strictQuery`', function() {
     it('does not remove elements that do not match when `strictQuery` is true', async function() {
-      m.set('strictQuery', true);
+      const itemSchema = new Schema({ sku: String, qty: Number }, { _id: false, strictQuery: true });
+      const Model = db.model('Test', new Schema({ items: [itemSchema] }));
+      await Model.create({ items: [{ sku: 'a', qty: 1 }, { sku: 'b', qty: 2 }] });
 
       for (const condition of [
         { notInSchema: 'a' },
@@ -2953,7 +2931,13 @@ describe('model: updateOne: ', function() {
     });
 
     it('pulls by a path that is only in an embedded discriminator when `strictQuery` is true', async function() {
-      m.set('strictQuery', true);
+      const eventSchema = new Schema({ at: Number }, { _id: false, discriminatorKey: 'kind', strictQuery: true });
+      const schema = new Schema({ events: [eventSchema] });
+      schema.path('events').discriminator('Click', new Schema({ element: String }, { _id: false }));
+      const Model = db.model('Test', schema);
+      await Model.create({
+        events: [{ kind: 'Click', at: 1, element: 'x' }, { kind: 'Click', at: 2, element: 'y' }]
+      });
 
       const doc = await Model.findOneAndUpdate(
         {},
@@ -2964,10 +2948,12 @@ describe('model: updateOne: ', function() {
     });
 
     it('still throws when `strictQuery` is "throw"', async function() {
-      m.set('strictQuery', 'throw');
+      const itemSchema = new Schema({ sku: String }, { _id: false, strictQuery: 'throw' });
+      const Model = db.model('Test', new Schema({ items: [itemSchema], other: [new Schema({ name: String })] }));
 
+      // `other` doesn't use 'throw', so this also checks that each path uses its own schema's `strictQuery`
       await assert.rejects(
-        Model.updateOne({}, { $pull: { items: { notInSchema: 'a' } } }),
+        Model.updateOne({}, { $pull: { items: { notInSchema: 'a' }, other: { notInSchema: 'a' } } }),
         { name: 'StrictModeError' }
       );
     });

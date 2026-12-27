@@ -42,7 +42,7 @@ declare module 'mongoose' {
     bufferCommands?: boolean;
     /** The name of the database you want to use. If not provided, Mongoose uses the database name from connection string. */
     dbName?: string;
-    /** username for authentication, equivalent to `options.auth.user`. Maintained for backwards compatibility. */
+    /** username for authentication, equivalent to `options.auth.username`. Maintained for backwards compatibility. */
     user?: string;
     /** password for authentication, equivalent to `options.auth.password`. Maintained for backwards compatibility. */
     pass?: string;

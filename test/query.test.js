@@ -4031,6 +4031,38 @@ describe('Query', function() {
     assert.strictEqual(doc.user.id, user._id.toString());
   });
 
+  it('applies a lean transform exactly once to each deeply nested subdocument', async function() {
+    const leafSchema = Schema({ name: String });
+    const Test = db.model('Test', Schema({
+      name: String,
+      items: [Schema({ name: String, leaves: [leafSchema] })],
+      child: Schema({ name: String, leaf: leafSchema })
+    }));
+    await Test.create({
+      name: 'top',
+      items: [
+        { name: 'item1', leaves: [{ name: 'leaf1' }, { name: 'leaf2' }] },
+        { name: 'item2', leaves: [{ name: 'leaf3' }] }
+      ],
+      child: { name: 'child', leaf: { name: 'leaf4' } }
+    });
+    const expected = ['child', 'item1', 'item2', 'leaf1', 'leaf2', 'leaf3', 'leaf4', 'top'];
+
+    let names = [];
+    const transform = doc => { names.push(doc.name); };
+
+    await Test.find().lean({ transform });
+    assert.deepStrictEqual(names.sort(), expected);
+
+    names = [];
+    await Test.findOne().lean({ transform });
+    assert.deepStrictEqual(names.sort(), expected);
+
+    names = [];
+    await Test.find().lean({ transform }).cursor().next();
+    assert.deepStrictEqual(names.sort(), expected);
+  });
+
   it('skips applying default projections over slice projections (gh-11940)', async function() {
     const commentSchema = new mongoose.Schema({
       comment: String

@@ -1050,6 +1050,46 @@ describe('QueryCursor', function() {
     assert.ok(err.message.includes('skipMiddlewareFunction'), err.message);
   });
 
+  describe('stopping a for/await/of loop early', function() {
+    beforeEach(async function() {
+      await Model.create({ name: 'Duff' }, { name: 'Izzy' }, { name: 'Steven' });
+    });
+
+    it('closes the MongoDB driver cursor on `break`', async function() {
+      const cursor = Model.find().cursor({ batchSize: 2 });
+      for await (const doc of cursor) {
+        assert.ok(doc.name);
+        break;
+      }
+      assert.ok(cursor.cursor.killed);
+      await assert.rejects(cursor.next(), /Cannot call `next\(\)` on a closed cursor/);
+    });
+
+    it('closes the MongoDB driver cursor if the loop body throws', async function() {
+      const cursor = Model.find().lean().cursor({ batchSize: 2 });
+      await assert.rejects(async() => {
+        for await (const doc of cursor) {
+          throw new Error('Oops ' + typeof doc.name);
+        }
+      }, /Oops string/);
+      assert.ok(cursor.cursor.killed);
+    });
+
+    it('can iterate again after `rewind()`', async function() {
+      const cursor = Model.find().sort({ name: 1 }).cursor({ batchSize: 2 });
+      for await (const doc of cursor) {
+        assert.strictEqual(doc.name, 'Axl');
+        break;
+      }
+      cursor.rewind();
+      const names = [];
+      for await (const doc of cursor) {
+        names.push(doc.name);
+      }
+      assert.deepStrictEqual(names, ['Axl', 'Duff', 'Izzy', 'Slash', 'Steven']);
+    });
+  });
+
   it('returns the underlying Node driver cursor with getDriverCursor()', async function() {
     const schema = new mongoose.Schema({ name: String });
     // Add some middleware to ensure the cursor hasn't been created yet when `cursor()` is called.

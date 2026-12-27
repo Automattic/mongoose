@@ -3,6 +3,7 @@
 const Schema = require('../../lib/schema');
 const assert = require('assert');
 const castUpdate = require('../../lib/helpers/query/castUpdate');
+const { BSONRegExp } = require('mongodb/lib/bson');
 
 describe('castUpdate', function() {
   it('casts nested paths set to objects with a null prototype', function() {
@@ -216,6 +217,21 @@ describe('castUpdate', function() {
 
     // Assert
     assert.deepEqual(castedUpdate, { $set: { $in: { count: '42' } } });
+  });
+
+  it('only copies equality conditions from the filter when upserting with an empty update', function() {
+    const schema = new Schema({ name: String, email: String, phone: String, age: Number });
+    const filter = {
+      name: 'test',
+      email: /@example\.com$/,
+      phone: new BSONRegExp('^555'),
+      age: { $gt: 18 },
+      $or: [{ age: 20 }, { age: 21 }]
+    };
+
+    const res = castUpdate(schema, {}, { upsert: true }, null, filter);
+    assert.deepStrictEqual(res, { $setOnInsert: { name: 'test' } });
+    assert.deepStrictEqual(Object.keys(filter), ['name', 'email', 'phone', 'age', '$or']);
   });
 
   it('aggregates cast errors from $rename', function() {

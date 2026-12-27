@@ -943,6 +943,66 @@ describe('schema', function() {
     });
   });
 
+  describe('excludeIndexes with embedded discriminators', function() {
+    const createSchemas = function(pathOptions, schemaOptions) {
+      const eventSchema = new Schema(
+        { message: { type: String, index: true } },
+        { discriminatorKey: 'kind', _id: false, ...schemaOptions }
+      );
+      const clickedSchema = new Schema(
+        { element: { type: String, index: true } },
+        { _id: false }
+      );
+      clickedSchema.index({ element: 1, kind: 1 });
+      const purchasedSchema = new Schema(
+        { product: { type: String, unique: true } },
+        { _id: false }
+      );
+
+      const schema = new Schema({
+        name: { type: String, index: true },
+        lastEvent: { type: eventSchema, ...pathOptions },
+        events: { type: [eventSchema], ...pathOptions }
+      });
+      return { schema, clickedSchema, purchasedSchema };
+    };
+    const getIndexedPaths = schema => schema.indexes().map(index => Object.keys(index[0]).join(','));
+
+    it('builds the indexes of embedded discriminators by default', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas();
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema).sort(), [
+        'events.element',
+        'events.element,events.kind',
+        'events.message',
+        'events.product',
+        'lastEvent.element',
+        'lastEvent.element,lastEvent.kind',
+        'lastEvent.message',
+        'lastEvent.product',
+        'name'
+      ]);
+    });
+
+    it('skips the indexes of embedded discriminators when set on the path', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas({ excludeIndexes: true });
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema), ['name']);
+    });
+
+    it('skips the indexes of embedded discriminators when set on the subdocument schema', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas({}, { excludeIndexes: true });
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema), ['name']);
+    });
+  });
+
   describe('plugins', function() {
     it('work', function() {
       const Tobi = new Schema();
@@ -4676,6 +4736,60 @@ describe('schema', function() {
       assert.ok(validate({ _id: '0'.repeat(24), level: 1, status: null, color: 'red' }));
       assert.ok(!validate({ _id: '0'.repeat(24), level: 1, status: 'maybe' }));
       assert.ok(!validate({ _id: '0'.repeat(24), level: 3 }));
+    });
+
+    it('only requires paths that are required in every document (gh-16922)', function() {
+      const isRequired = function() { return this.type === 'company'; };
+      const schema = new Schema({
+        func: { type: String, required: isRequired },
+        funcWithMessage: { type: String, required: [isRequired, 'is required'] },
+        funcInObject: { type: String, required: { isRequired, message: 'is required' } },
+        falseWithMessage: { type: String, required: [false, 'is required'] },
+        trueWithMessage: { type: String, required: [true, 'is required'] },
+        nested: { funcWithMessage: { type: String, required: [isRequired, 'is required'] } },
+        list: [{ type: String, required: [isRequired, 'is required'] }],
+        union: { type: Schema.Types.Union, of: [String, Number], required: [isRequired, 'is required'] }
+      }, { _id: false });
+
+      assert.deepStrictEqual(schema.toJSONSchema(), {
+        type: 'object',
+        required: ['trueWithMessage'],
+        properties: {
+          func: { type: ['string', 'null'] },
+          funcWithMessage: { type: ['string', 'null'] },
+          funcInObject: { type: ['string', 'null'] },
+          falseWithMessage: { type: ['string', 'null'] },
+          trueWithMessage: { type: 'string' },
+          nested: {
+            type: ['object', 'null'],
+            properties: { funcWithMessage: { type: ['string', 'null'] } }
+          },
+          list: { type: ['array', 'null'], items: { type: ['string', 'null'] } },
+          union: { anyOf: [{ type: 'null' }, { type: 'string' }, { type: 'number' }] }
+        }
+      });
+      assert.deepStrictEqual(schema.toJSONSchema({ useBsonType: true }).required, ['trueWithMessage']);
+    });
+
+    it('uses the value set with the `required()` function (gh-16922)', function() {
+      const schema = new Schema({
+        name: String,
+        email: { type: String, required: true },
+        phone: { type: String, required: true }
+      }, { _id: false });
+      schema.path('name').required(true);
+      schema.path('email').required(false);
+      schema.path('phone').required(function() { return this.email == null; });
+
+      assert.deepStrictEqual(schema.toJSONSchema(), {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string' },
+          email: { type: ['string', 'null'] },
+          phone: { type: ['string', 'null'] }
+        }
+      });
     });
   });
 

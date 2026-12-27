@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('assert');
+const { getEventListeners } = require('events');
 const eachAsync = require('../../lib/helpers/cursor/eachAsync');
 
 describe('eachAsync()', function() {
@@ -245,5 +246,19 @@ describe('eachAsync()', function() {
     assert.equal(numNextCalls, 3);
     assert.equal(numCalled, 3);
     assert.equal(numFnCalls, 2);
+  });
+
+  it('removes its abort listener from `signal` when done', async function() {
+    const { signal } = new AbortController();
+    const createNext = () => {
+      let numCalled = 0;
+      return cb => setImmediate(() => cb(null, ++numCalled > 2 ? null : { num: numCalled }));
+    };
+
+    await eachAsync(createNext(), () => {}, { signal });
+    assert.strictEqual(getEventListeners(signal, 'abort').length, 0);
+
+    await assert.rejects(eachAsync(createNext(), () => { throw new Error('Oops'); }, { signal }), /Oops/);
+    assert.strictEqual(getEventListeners(signal, 'abort').length, 0);
   });
 });

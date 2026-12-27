@@ -2200,4 +2200,53 @@ describe('Map', function() {
       return { Company, company };
     }
   });
+
+  it('does not mark default map entries as modified when loading a document', async function() {
+    const Test = db.model('Test', new Schema({
+      name: String,
+      settings: { type: Map, of: String, default: { theme: 'light' } }
+    }));
+    const { _id } = await Test.create({ name: 'before', settings: { theme: 'dark' } });
+
+    const doc = await Test.findById(_id);
+    assert.deepStrictEqual(doc.modifiedPaths(), []);
+
+    // Another client changes the map between the load and the save
+    await Test.updateOne({ _id }, { $set: { 'settings.lang': 'fr' } });
+    doc.name = 'after';
+    assert.deepStrictEqual(doc.$getChanges(), { $set: { name: 'after' } });
+    await doc.save();
+
+    const { name, settings } = await Test.findById(_id).lean();
+    assert.strictEqual(name, 'after');
+    assert.deepStrictEqual(settings, { theme: 'dark', lang: 'fr' });
+  });
+
+  it('can init a subdocument without a parent if it has a default map', function() {
+    const Test = db.model('Test', new Schema({
+      items: [new Schema({ settings: { type: Map, of: String, default: { theme: 'light' } } })]
+    }));
+    const Item = Test.schema.path('items').Constructor;
+
+    const item = new Item({});
+    item.init({ settings: { theme: 'dark' } });
+    assert.strictEqual(item.settings.get('theme'), 'dark');
+    assert.deepStrictEqual(item.modifiedPaths(), []);
+  });
+
+  it('saves a default map on a document that does not have it yet', async function() {
+    const Test = db.model('Test', new Schema({
+      name: String,
+      settings: { type: Map, of: String, default: { theme: 'light' } }
+    }));
+    const _id = new mongoose.Types.ObjectId();
+    await Test.collection.insertOne({ _id, name: 'before' });
+
+    const doc = await Test.findById(_id);
+    doc.settings.set('lang', 'fr');
+    await doc.save();
+
+    const { settings } = await Test.findById(_id).lean();
+    assert.deepStrictEqual(settings, { theme: 'light', lang: 'fr' });
+  });
 });

@@ -804,6 +804,27 @@ describe('model: updateOne:', function() {
       assert.strictEqual(doc.tags, 'a');
     });
 
+    it('setDefaultsOnInsert does not overwrite subdocument, map, or DBRef-like filter values', async function() {
+      const schema = new Schema({
+        name: String,
+        address: { type: new Schema({ city: String }, { _id: false }), default: () => ({ city: 'default' }) },
+        labels: { type: Map, of: String, default: () => ({ key: 'default' }) },
+        link: { type: Schema.Types.Mixed, default: 'default' }
+      });
+      const Test = db.model('Test', schema);
+
+      await Test.updateOne(
+        { address: { city: 'test' }, labels: { key: 'test' }, link: { $ref: 'users', $id: 1 } },
+        { $set: { name: 'x' } },
+        { upsert: true }
+      );
+
+      const doc = await Test.collection.findOne({ name: 'x' });
+      assert.deepStrictEqual(doc.address, { city: 'test' });
+      assert.deepStrictEqual(doc.labels, { key: 'test' });
+      assert.deepStrictEqual(doc.link, new mongoose.mongo.DBRef('users', 1));
+    });
+
     it('setDefaultsOnInsert skips defaults for $rename target paths', async function() {
       const schema = new Schema({
         name: String,

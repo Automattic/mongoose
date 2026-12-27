@@ -458,6 +458,47 @@ describe('Map', function() {
       assert.ok(!Array.isArray(populated.apiKeys));
     });
 
+    it('casts ids set on a populated map', async function() {
+      const User = db.model('User', new mongoose.Schema({ name: { type: String, default: 'unknown' } }));
+      const Team = db.model('Team', new mongoose.Schema({
+        members: { type: Map, of: { type: 'ObjectId', ref: 'User' } },
+        groups: { type: Map, of: [{ type: 'ObjectId', ref: 'User' }] }
+      }));
+
+      const [user1, user2] = await User.create([{ name: 'Ann' }, { name: 'Bob' }]);
+      const { _id } = await Team.create({ members: { a: user1._id }, groups: { a: [user1._id] } });
+
+      const team = await Team.findById(_id).populate(['members', 'groups.$*']);
+      team.members.set('b', user2._id);
+      team.members.set('c', user2.id);
+      team.members.set('d', user2);
+      team.groups.set('b', [user1, user2._id, user2.id]);
+      assert.strictEqual(team.members.get('a').name, 'Ann');
+      assert.deepStrictEqual(team.members.get('b'), user2._id);
+      assert.strictEqual(team.members.get('d').name, 'Bob');
+      await team.save();
+
+      const { members, groups } = await Team.findById(_id).lean();
+      assert.deepStrictEqual(members, { a: user1._id, b: user2._id, c: user2._id, d: user2._id });
+      assert.deepStrictEqual(groups, { a: [user1._id], b: [user1._id, user2._id, user2._id] });
+    });
+
+    it('casts non-ObjectId ids set on a populated map', async function() {
+      const User = db.model('User', new mongoose.Schema({ _id: Number, name: String }));
+      const Team = db.model('Team', new mongoose.Schema({ members: { type: Map, of: { type: Number, ref: 'User' } } }));
+
+      await User.create([{ _id: 1, name: 'Ann' }, { _id: 2, name: 'Bob' }]);
+      const { _id } = await Team.create({ members: { a: 1 } });
+
+      const team = await Team.findById(_id).populate('members');
+      team.members.set('b', 2);
+      await team.save();
+      assert.deepStrictEqual((await Team.findById(_id).lean()).members, { a: 1, b: 2 });
+
+      team.members.set('c', 'not a number');
+      await assert.rejects(team.save(), /members\.c: Cast to Number failed/);
+    });
+
     it('handles setting populated path to doc and then saving (gh-7745)', async function() {
       const Scene = db.model('Test', new mongoose.Schema({
         name: String

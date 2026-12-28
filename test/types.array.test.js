@@ -961,6 +961,34 @@ describe('types array', function() {
         { $or: [{ name: 'Orange' }] }
       ]]);
     });
+
+    it('keeps _id in query filter when pulling a subdoc from an array default', async function() {
+      const Group = db.model('Test', new Schema({
+        roles: { type: [{ _id: String }], default: () => [{ _id: 'guest' }] }
+      }));
+      const { _id } = await Group.create({ roles: [{ _id: 'guest' }, { _id: 'admin' }] });
+      const group = await Group.findById(_id);
+
+      group.roles.pull(new Group().roles[0]);
+      await group.save();
+
+      const fromDb = await Group.findById(_id).lean();
+      assert.deepStrictEqual(fromDb.roles, [{ _id: 'admin' }]);
+    });
+
+    it('keeps other fields in query filter when pulling a subdoc from an array default', async function() {
+      const Group = db.model('Test', new Schema({
+        roles: { type: [{ _id: false, name: String }], default: () => [{ name: 'guest' }] }
+      }));
+      const { _id } = await Group.create({ roles: [{ name: 'guest' }, { name: 'admin' }] });
+      const group = await Group.findById(_id);
+
+      group.roles.pull(new Group().roles[0]);
+      await group.save();
+
+      const fromDb = await Group.findById(_id).lean();
+      assert.deepStrictEqual(fromDb.roles, [{ name: 'admin' }]);
+    });
   });
 
   describe('$pop()', function() {

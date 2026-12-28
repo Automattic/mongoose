@@ -155,7 +155,7 @@ describe('schema.documentarray', function() {
     assert.equal(err.message, 'Validation failed: text: Path `text` is required.');
   });
 
-  it('marks default subdoc paths as default rather than init', function() {
+  it('keeps paths set in the array default in init state', function() {
     mongoose.deleteModel(/Test/);
 
     const subSchema = new Schema({ name: String }, { _id: false });
@@ -165,8 +165,8 @@ describe('schema.documentarray', function() {
     const doc = new TestModel();
     const subdoc = doc.arr[0];
 
-    assert.ok(subdoc.$isDefault('name'));
-    assert.ok(!subdoc.isInit('name'));
+    assert.ok(subdoc.isInit('name'));
+    assert.ok(!subdoc.$isDefault('name'));
 
     subdoc.$init({ name: 'test2' });
     assert.ok(subdoc.isInit('name'));

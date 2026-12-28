@@ -12113,6 +12113,27 @@ describe('document', function() {
         assert.equal(res.counter, 5);
       });
 
+      it('treats as a $set if $inc after set (gh-16885)', async function() {
+        await Test.create({ counter: 10 });
+        const doc = await Test.findOne();
+
+        doc.counter = 3;
+        doc.$inc('counter', 2);
+        doc.$inc('counter', 1);
+        assert.deepStrictEqual(doc.getChanges(), { $set: { counter: 6 } });
+        await doc.save();
+
+        let res = await Test.findOne();
+        assert.equal(res.counter, 6);
+
+        doc.$inc('counter', 2);
+        assert.deepStrictEqual(doc.getChanges(), { $inc: { counter: 2 } });
+        await doc.save();
+
+        res = await Test.findOne();
+        assert.equal(res.counter, 8);
+      });
+
       it('tries to cast to number', async function() {
         await Test.create({ counter: 0 });
         const doc = await Test.findOne();
@@ -12165,6 +12186,18 @@ describe('document', function() {
 
         doc.$inc('nested.counter', 2);
         doc.nested.counter += 3;
+        await doc.save();
+
+        const res = await Test.findById(doc);
+        assert.equal(res.nested.counter, 5);
+      });
+
+      it('treats as a $set if $inc after setting nested path (gh-16885)', async function() {
+        await Test.create({ nested: { counter: 10 } });
+        const doc = await Test.findOne();
+
+        doc.nested.counter = 3;
+        doc.$inc('nested.counter', 2);
         await doc.save();
 
         const res = await Test.findById(doc);

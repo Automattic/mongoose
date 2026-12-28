@@ -84,6 +84,21 @@ await doc.validate({ pathsToSkip: ['name'] });
 await doc.save({ validateBeforeSave: false });
 ```
 
+For paths in subdocuments, pass the full path to `pathsToSkip`.
+
+```javascript
+// Mongoose 9
+doc.children[0].name = null;
+doc.children[0].$ignore('name');
+await doc.save();
+
+// Mongoose 10
+doc.children[0].name = null;
+doc.children[0].unmarkModified('name');
+await doc.validate({ pathsToSkip: ['children.0.name'] });
+await doc.save({ validateBeforeSave: false });
+```
+
 If you used `$ignore()` to skip a `required` check in some cases, like skipping `password` for existing users, use a `required` function instead:
 
 ```javascript
@@ -96,6 +111,29 @@ const userSchema = new Schema({
   }
 });
 ```
+
+## `unmarkModified()` removes paths from change tracking
+
+In Mongoose 9, `doc.unmarkModified(path)` marked `path` as loaded from the database, so `doc.isInit(path)` returned `true` and Mongoose still validated `path`.
+In Mongoose 10, `unmarkModified()` removes `path` from change tracking, so Mongoose no longer validates `path` unless `path` is required.
+
+```javascript
+const schema = new Schema({ age: { type: Number, min: 0 } });
+const Person = mongoose.model('Person', schema);
+
+const doc = await Person.findOne();
+doc.age = -1;
+doc.unmarkModified('age');
+
+// Mongoose 9: throws a ValidationError
+// Mongoose 10: succeeds, and does not save `age`
+await doc.save();
+```
+
+Mongoose still validates `path` if `path` will be saved anyway, because the document is new or a parent of `path` is modified.
+
+Calling `unmarkModified()` on a subdocument now also unmarks the path on the parent document.
+In Mongoose 9, `doc.child.unmarkModified('name')` had no effect on `doc`, so `doc.save()` still saved `child.name`.
 
 ## Document keys are no longer sorted in schema order
 

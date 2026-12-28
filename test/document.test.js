@@ -3665,6 +3665,65 @@ describe('document', function() {
       assert.deepEqual(p.toObject().data.children, [{ name: 'Bob', age: 900 }]);
     });
 
+    it('supports skipping validation and saving for subdocument paths (gh-4480) (gh-6152)', async function() {
+      const childSchema = new Schema({ name: { type: String, required: true } });
+      const Test = db.model('Test', new Schema({ child: childSchema, children: [childSchema] }));
+      const { _id } = await Test.create({ child: { name: 'testSingle' }, children: [{ name: 'testArr' }] });
+
+      const doc = await Test.findById(_id);
+      doc.child.name = null;
+      doc.children[0].name = null;
+      doc.unmarkModified('child.name');
+      doc.unmarkModified('children.0.name');
+      await doc.validate({ pathsToSkip: ['child.name', 'children.0.name'] });
+      await doc.save({ validateBeforeSave: false });
+
+      const fromDb = await Test.findById(_id);
+      assert.equal(fromDb.child.name, 'testSingle');
+      assert.equal(fromDb.children[0].name, 'testArr');
+    });
+
+    it('validates other subdocument paths when `pathsToSkip` contains a subdocument path', async function() {
+      const childSchema = new Schema({
+        name: { type: String, required: true },
+        age: { type: Number, min: 0 }
+      });
+      const Test = db.model('Test', new Schema({ child: childSchema, children: [childSchema] }));
+      const { _id } = await Test.create({
+        child: { name: 'single', age: 1 },
+        children: [{ name: 'first', age: 1 }, { name: 'second', age: 1 }]
+      });
+
+      const doc = await Test.findById(_id);
+      doc.child.name = null;
+      doc.child.age = -1;
+      doc.children[0].name = null;
+      doc.children[0].age = -1;
+      doc.children[1].name = null;
+
+      const err = await doc.validate({ pathsToSkip: ['child.name', 'children.0.name'] }).then(() => null, err => err);
+      assert.deepStrictEqual(
+        Object.keys(err?.errors ?? {}).sort(),
+        ['child.age', 'children.0.age', 'children.1.name']
+      );
+    });
+
+    it('supports `pathsToSkip` for nested subdocuments and maps of subdocuments', async function() {
+      const nameSchema = new Schema({ first: { type: String, required: true }, last: { type: String, required: true } });
+      const Test = db.model('Test', new Schema({
+        children: [new Schema({ name: nameSchema })],
+        map: { type: Map, of: nameSchema }
+      }));
+      const doc = new Test({ children: [{ name: {} }], map: { a: {}, b: {} } });
+
+      const pathsToSkip = 'children.0.name.first map.a.first';
+      const err = await doc.validate({ pathsToSkip }).then(() => null, err => err);
+      assert.deepStrictEqual(
+        Object.keys(err?.errors ?? {}).sort(),
+        ['children.0.name.last', 'map.a.last', 'map.b.first', 'map.b.last']
+      );
+    });
+
     it('composite _ids (gh-4542)', function(done) {
       const schema = new Schema({
         _id: {

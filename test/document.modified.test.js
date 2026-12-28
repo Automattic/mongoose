@@ -619,5 +619,76 @@ describe('document modified', function() {
       // was not saved because modified state was unset
       assert.equal(b3.author, 'foo');
     });
+
+    it('unmarkModified() removes path from change tracking and skips validating it', async function() {
+      const Test = db.model('Test', new Schema({ age: { type: Number, min: 0 }, other: String }));
+      const { _id } = await Test.create({ age: 1 });
+
+      const doc = await Test.findById(_id);
+      doc.age = -1;
+      doc.unmarkModified('age');
+      assert.ok(!doc.isModified('age'));
+      assert.ok(!doc.isInit('age'));
+      await doc.save();
+
+      const fromDb = await Test.findById(_id);
+      assert.equal(fromDb.age, 1);
+    });
+
+    it('unmarkModified() does not change the state of paths that are not modified', function() {
+      const Test = db.model('Test', new Schema({ age: Number, other: String }));
+      const doc = Test.hydrate({ _id: new DocumentObjectId(), age: 1 });
+
+      doc.unmarkModified('age');
+      doc.unmarkModified('other');
+
+      assert.ok(doc.isInit('age'));
+      assert.ok(!doc.isInit('other'));
+    });
+
+    it('unmarkModified() still validates paths on new documents', async function() {
+      const childSchema = new Schema({ age: { type: Number, min: 0 } });
+      const Test = db.model('Test', new Schema({ age: { type: Number, min: 0 }, child: childSchema }));
+      const doc = new Test({ age: -1, child: { age: -1 } });
+
+      doc.unmarkModified('age');
+      doc.child.unmarkModified('age');
+
+      const err = await doc.validate().then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}).sort(), ['age', 'child.age']);
+    });
+
+    it('unmarkModified() on a subdocument also unmarks the path on the parent', async function() {
+      const childSchema = new Schema({ name: String, age: { type: Number, min: 0 } });
+      const Test = db.model('Test', new Schema({ child: childSchema, children: [childSchema] }));
+      const { _id } = await Test.create({ child: { name: 'a', age: 1 }, children: [{ name: 'b', age: 1 }] });
+
+      const doc = await Test.findById(_id);
+      doc.child.name = 'a2';
+      doc.child.age = -1;
+      doc.child.unmarkModified('age');
+      doc.children[0].age = -1;
+      doc.children[0].unmarkModified('age');
+      assert.ok(!doc.isModified('child.age'));
+      assert.ok(!doc.isModified('children.0.age'));
+      await doc.save();
+
+      const fromDb = await Test.findById(_id);
+      assert.equal(fromDb.child.name, 'a2');
+      assert.equal(fromDb.child.age, 1);
+      assert.equal(fromDb.children[0].age, 1);
+    });
+
+    it('unmarkModified() still validates subdocument paths if the whole subdocument will be saved', async function() {
+      const childSchema = new Schema({ name: String, age: { type: Number, min: 0 } });
+      const Test = db.model('Test', new Schema({ child: childSchema }));
+      const doc = Test.hydrate({ _id: new DocumentObjectId(), child: { name: 'a', age: 1 } });
+
+      doc.child = { name: 'b', age: -1 };
+      doc.child.unmarkModified('age');
+
+      const err = await doc.validate().then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['child.age']);
+    });
   });
 });

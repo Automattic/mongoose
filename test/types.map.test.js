@@ -487,6 +487,68 @@ describe('Map', function() {
       assert.equal(event.scenes.get('bar').name, 'bar');
     });
 
+    it('does not mark populated values as modified or overwrite ids without a matching document', async function() {
+      const User = db.model('User', new mongoose.Schema({ name: String }));
+      const Team = db.model('Team', new mongoose.Schema({
+        name: String,
+        members: { type: Map, of: { type: 'ObjectId', ref: 'User' } }
+      }));
+
+      const user = await User.create({ name: 'Ann' });
+      const deletedId = new mongoose.Types.ObjectId();
+      const { _id } = await Team.create({ members: { a: user._id, b: deletedId } });
+
+      for (const path of ['members', 'members.$*', 'members.a', 'members.b']) {
+        const team = await Team.findById(_id).populate(path);
+        assert.deepStrictEqual(team.modifiedPaths(), [], path);
+
+        team.name = path;
+        await team.save();
+        const { name, members } = await Team.findById(_id).lean();
+        assert.strictEqual(name, path);
+        assert.deepStrictEqual(members, { a: user._id, b: deletedId }, path);
+      }
+
+      const team = await Team.findById(_id).populate('members');
+      assert.strictEqual(team.members.get('a').name, 'Ann');
+      assert.deepStrictEqual(team.members.get('b'), deletedId);
+      team.members.set('c', user);
+      assert.deepStrictEqual(team.$getChanges(), { $set: { 'members.c': user._id } });
+    });
+
+    it('throws when populating a map of maps with `$*.$*`', async function() {
+      const User = db.model('User', new mongoose.Schema({ name: String }));
+      const Team = db.model('Team', new mongoose.Schema({
+        nested: { type: Map, of: { type: Map, of: { type: 'ObjectId', ref: 'User' } } }
+      }));
+
+      const user = await User.create({ name: 'Ann' });
+      await Team.create({ nested: { x: { a: user._id } } });
+      await assert.rejects(Team.findOne().populate('nested.$*.$*'), /do not support keys that start with "\$"/);
+    });
+
+    it('tracks changes to populated arrays in maps', async function() {
+      const User = db.model('User', new mongoose.Schema({ name: String }));
+      const Team = db.model('Team', new mongoose.Schema({
+        groups: { type: Map, of: [{ type: 'ObjectId', ref: 'User' }] }
+      }));
+
+      const [user1, user2] = await User.create([{ name: 'Ann' }, { name: 'Bob' }]);
+      const deletedId = new mongoose.Types.ObjectId();
+
+      for (const path of ['groups.$*', 'groups.a']) {
+        const { _id } = await Team.create({ groups: { a: [user1._id, deletedId] } });
+        const team = await Team.findById(_id).populate(path);
+        assert.deepStrictEqual(team.modifiedPaths(), [], path);
+        assert.strictEqual(team.groups.get('a')[0].name, 'Ann');
+
+        team.groups.get('a').push(user2);
+        await team.save();
+        const { groups } = await Team.findById(_id).lean();
+        assert.deepStrictEqual(groups, { a: [user1._id, deletedId, user2._id] }, path);
+      }
+    });
+
     it('handles populating path of subdoc (gh-9359)', async function() {
       const bookSchema = Schema({
         author: {

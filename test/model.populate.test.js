@@ -12514,6 +12514,41 @@ describe('model: populate:', function() {
     assert.equal(doc.children[0].child.grandchild.name, 'Grandchild 1');
   });
 
+  it('deferred sub-populate inherits lean and session from the parent query', async function() {
+    const sessions = [];
+    const categorySchema = new Schema({ name: String });
+    categorySchema.pre('find', function() {
+      sessions.push(this.options.session);
+    });
+    const Category = db.model('Category', categorySchema);
+    const Child = db.model('Child', new Schema({
+      category: { type: Schema.Types.ObjectId, ref: 'Category' }
+    }));
+    const Parent = db.model('Parent', new Schema({
+      children: [{ type: Schema.Types.ObjectId, ref: 'Child' }]
+    }));
+
+    const category = await Category.create({ name: 'Test Category' });
+    const child = await Child.create({ category: category._id });
+    const parent = await Parent.create({ children: [child._id] });
+
+    const session = await db.startSession();
+    try {
+      const doc = await Parent.findById(parent._id).session(session).lean().populate({
+        path: 'children',
+        match: () => ({}), // Triggers deferred populate
+        populate: { path: 'category' }
+      });
+
+      assert.equal(doc.children[0].category.name, 'Test Category');
+      assert.ok(!(doc.children[0].category instanceof mongoose.Document));
+      assert.strictEqual(sessions.length, 1);
+      assert.strictEqual(sessions[0], session);
+    } finally {
+      await session.endSession();
+    }
+  });
+
   describe('function refPath (gh-16028)', function() {
     describe('top-level doc', function() {
       it('should populate with function refPath', async function() {

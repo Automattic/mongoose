@@ -843,6 +843,25 @@ describe('timestamps', function() {
     assert.equal(test, doc.createdAt);
   });
 
+  it('keeps nested createdAt when overwriting the nested path (gh-16977)', async function() {
+    const schema = Schema({
+      name: String,
+      audit: { by: String }
+    }, { timestamps: { createdAt: 'audit.createdAt', updatedAt: 'audit.updatedAt' } });
+    const Model = db.model('Time', schema);
+    const { _id, audit: { createdAt } } = await Model.create({ name: 'test', audit: { by: 'foo' } });
+    assert.ok(createdAt instanceof Date);
+
+    const doc = await Model.findById(_id);
+    doc.set({ audit: { by: 'bar' } });
+    await doc.save();
+
+    const fromDb = await Model.findById(_id).lean();
+    assert.strictEqual(fromDb.audit.by, 'bar');
+    assert.strictEqual(fromDb.audit.createdAt?.valueOf(), createdAt.valueOf());
+    assert.ok(fromDb.audit.updatedAt instanceof Date);
+  });
+
   it('sets createdAt when using $push/$addToSet on path with positional operator (gh-10447)', async function() {
     const userSchema = new Schema({
       email: String

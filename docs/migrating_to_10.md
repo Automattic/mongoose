@@ -142,3 +142,15 @@ const options: QueryOptions<User> = { lean: true };
 // Works in Mongoose 10
 const options: QueryOptions = { lean: true };
 ```
+
+### Text index options use `defaultLanguage` and `languageOverride`
+
+In Mongoose 10, the TypeScript types for `schema.index()` options accept `defaultLanguage` and `languageOverride` instead of `default_language` and `language_override`, consistent with the MongoDB Node.js driver.
+
+```ts
+// Worked in Mongoose 9, TypeScript error in Mongoose 10
+schema.index({ title: 'text' }, { default_language: 'french' });
+
+// Works in Mongoose 10
+schema.index({ title: 'text' }, { defaultLanguage: 'french' });
+```

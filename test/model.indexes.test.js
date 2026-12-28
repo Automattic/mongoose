@@ -717,6 +717,19 @@ describe('model', function() {
       assert.deepEqual(diff2, { toCreate: [], toDrop: [] });
     });
 
+    it('should not re-create a text index with `defaultLanguage` when calling syncIndexes', async function() {
+      const schema = new Schema({ title: String }, { autoIndex: false });
+      schema.index({ title: 'text' }, { defaultLanguage: 'french' });
+      const TestModel = db.model('Test', schema);
+      await TestModel.createIndexes();
+
+      const indexes = await TestModel.listIndexes();
+      assert.equal(indexes[1].default_language, 'french');
+
+      const dropped = await TestModel.syncIndexes();
+      assert.deepStrictEqual(dropped, []);
+    });
+
     it('cleanIndexes (gh-6676)', async function() {
 
       let M = db.model('Test', new Schema({

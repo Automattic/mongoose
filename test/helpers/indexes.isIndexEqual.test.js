@@ -104,4 +104,24 @@ describe('isIndexEqual', function() {
     options.weights.name = 1;
     assert.ok(isIndexEqual(key, options, dbIndex));
   });
+
+  it('handles both spellings of default language on text indexes', function() {
+    const key = { name: 'text' };
+    const dbIndex = {
+      v: 2,
+      key: { _fts: 'text', _ftsx: 1 },
+      name: 'name_text',
+      weights: { name: 1 },
+      default_language: 'french',
+      language_override: 'language',
+      textIndexVersion: 3
+    };
+
+    assert.ok(isIndexEqual(key, { default_language: 'french' }, dbIndex));
+    assert.ok(isIndexEqual(key, { defaultLanguage: 'french' }, dbIndex));
+
+    assert.ok(!isIndexEqual(key, { default_language: 'spanish' }, dbIndex));
+    assert.ok(!isIndexEqual(key, { defaultLanguage: 'spanish' }, dbIndex));
+    assert.ok(!isIndexEqual(key, {}, dbIndex));
+  });
 });

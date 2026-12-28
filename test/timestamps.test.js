@@ -1113,9 +1113,7 @@ describe('timestamps', function() {
         { $inc: { 'child.count': 1 } },
         { $mul: { 'child.count': 2 } },
         { $max: { 'child.count': 100 } },
-        { $unset: { 'child.count': 1 } },
-        { $push: { 'child.tags': 'b' } },
-        { $pull: { 'child.tags': 'a' } }
+        { $push: { 'child.tags': 'b' } }
       ]) {
         await Test.collection.updateOne({ _id: doc._id }, { $set: { 'child.updatedAt': start } });
         await Test.updateOne({ _id: doc._id }, update);
@@ -1154,6 +1152,25 @@ describe('timestamps', function() {
       ({ child } = await Test.findById(doc._id).orFail());
       assert.equal(child.count, 3);
       assert.ok(child.updatedAt > start);
+    });
+
+    it('does not create a missing subdocument with operators that only remove data', async function() {
+      for (const update of [
+        { $unset: { 'child.count': 1 } },
+        { $pull: { 'child.tags': 'a' } },
+        { $pullAll: { 'child.tags': ['a'] } },
+        { $pop: { 'child.tags': 1 } }
+      ]) {
+        const { insertedId } = await Test.collection.insertOne({ name: 'missing' });
+        await Test.updateOne({ _id: insertedId }, update);
+        const res = await Test.collection.findOne({ _id: insertedId });
+        assert.ok(!('child' in res), JSON.stringify(update));
+      }
+
+      const { insertedId } = await Test.collection.insertOne({ name: 'null', child: null });
+      await Test.updateOne({ _id: insertedId }, { $unset: { 'child.count': 1 } });
+      const res = await Test.collection.findOne({ _id: insertedId });
+      assert.strictEqual(res.child, null);
     });
 
     it('leaves updates that already touch updatedAt or remove the subdocument alone', async function() {

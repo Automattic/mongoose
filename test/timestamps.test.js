@@ -1169,6 +1169,111 @@ describe('timestamps', function() {
       assert.ok(res.children[1].createdAt > start);
     });
   });
+
+  describe('`timestamps` option for `save()` and `bulkSave()` with subdocuments', function() {
+    let Test;
+    let doc;
+    const start = new Date('2020-01-01');
+
+    beforeEach(async function() {
+      const childSchema = new Schema({ count: Number }, { timestamps: true });
+      const schema = new Schema({
+        child: childSchema,
+        children: [childSchema],
+        childMap: { type: Map, of: childSchema }
+      }, { timestamps: true });
+      Test = db.model('Test', schema);
+
+      const child = { count: 1, createdAt: start, updatedAt: start };
+      const { insertedId } = await Test.collection.insertOne({
+        child,
+        children: [child],
+        childMap: { a: child },
+        createdAt: start,
+        updatedAt: start
+      });
+      doc = await Test.findById(insertedId).orFail();
+      doc.child.count = 2;
+      doc.children[0].count = 2;
+      doc.childMap.get('a').count = 2;
+    });
+
+    async function assertUpdatedAt(expected) {
+      const { updatedAt, child, children, childMap } = await Test.collection.findOne({ _id: doc._id });
+      for (const subdoc of [child, children[0], childMap.a]) {
+        assert.equal(subdoc.count, 2);
+        assert.equal(subdoc.updatedAt.valueOf(), expected.valueOf());
+      }
+      assert.equal(updatedAt.valueOf(), start.valueOf());
+    }
+
+    it('does not set updatedAt on modified subdocuments with `timestamps: false`', async function() {
+      await doc.save({ timestamps: false });
+      await assertUpdatedAt(start);
+    });
+
+    it('does not set updatedAt on modified subdocuments with `timestamps: { updatedAt: false }`', async function() {
+      await doc.save({ timestamps: { createdAt: true, updatedAt: false } });
+      await assertUpdatedAt(start);
+    });
+
+    it('does not set updatedAt on modified subdocuments with `$timestamps(false)`', async function() {
+      doc.$timestamps(false);
+      await doc.save();
+      await assertUpdatedAt(start);
+    });
+
+    it('allows overwriting the timestamps of subdocuments', async function() {
+      const date = new Date('2021-06-01');
+      for (const subdoc of [doc.child, doc.children[0], doc.childMap.get('a')]) {
+        subdoc.updatedAt = date;
+      }
+      await doc.save({ timestamps: false });
+      await assertUpdatedAt(date);
+    });
+
+    it('does not set timestamps on new subdocuments with `timestamps: false`', async function() {
+      doc.children.push({ count: 3 });
+      await doc.save({ timestamps: false });
+      const { children } = await Test.collection.findOne({ _id: doc._id });
+      assert.equal(children[1].count, 3);
+      assert.strictEqual(children[1].createdAt, undefined);
+      assert.strictEqual(children[1].updatedAt, undefined);
+    });
+
+    it('works with `bulkSave()`, and only for that `bulkSave()`', async function() {
+      await Test.bulkSave([doc], { timestamps: false });
+      await assertUpdatedAt(start);
+
+      doc.child.count = 3;
+      doc.children.push({ count: 3 });
+      await Test.bulkSave([doc]);
+      const { updatedAt, child, children } = await Test.collection.findOne({ _id: doc._id });
+      assert.ok(updatedAt > start);
+      assert.ok(child.updatedAt > start);
+      assert.ok(children[1].createdAt > start);
+    });
+
+    it('still sets timestamps on subdocuments without the option', async function() {
+      doc.children.push({ count: 3 });
+      await doc.save();
+      const { child, children, childMap } = await Test.collection.findOne({ _id: doc._id });
+      assert.ok(child.updatedAt > start);
+      assert.ok(children[0].updatedAt > start);
+      assert.ok(childMap.a.updatedAt > start);
+      assert.equal(child.createdAt.valueOf(), start.valueOf());
+      assert.ok(children[1].createdAt > start);
+    });
+
+    it('still sets timestamps on subdocuments if the parent schema has no timestamps', async function() {
+      const childSchema = new Schema({ count: Number }, { timestamps: true });
+      const Parent = db.model('Test1', new Schema({ child: childSchema }, { timestamps: false }));
+      const parent = await Parent.create({ child: { count: 1 } });
+      const { child } = await Parent.collection.findOne({ _id: parent._id });
+      assert.ok(child.createdAt);
+      assert.ok(child.updatedAt);
+    });
+  });
 });
 
 async function delay(ms) {

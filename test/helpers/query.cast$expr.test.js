@@ -142,6 +142,28 @@ describe('castexpr', function() {
     assert.deepStrictEqual(res, { $eq: [{ $round: ['$value'] }, 2] });
   });
 
+  it('supports array arguments for number operators', function() {
+    const testSchema = new Schema({ x: Number, y: Number, nums: [Number] });
+
+    let res = cast$expr({ $gt: [{ $atan2: ['$y', '1'] }, 0] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $atan2: ['$y', 1] }, 0] });
+
+    res = cast$expr({ $gt: [{ $abs: ['$x'] }, 5] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $abs: ['$x'] }, 5] });
+
+    res = cast$expr({ $gt: [{ $size: ['$nums'] }, 1] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $size: ['$nums'] }, 1] });
+
+    assert.throws(() => cast$expr({ $gt: [{ $atan2: ['$y', 'foo'] }, 0] }, testSchema), /Cast to Number failed/);
+  });
+
+  it('supports $round without an array', function() {
+    const testSchema = new Schema({ value: Number });
+
+    const res = cast$expr({ $eq: [{ $round: '$value' }, 2] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $round: '$value' }, 2] });
+  });
+
   it('casts nested expressions on the right-hand side of a comparison', function() {
     const testSchema = new Schema({ isActive: Boolean, count: Number, nums: [Number] });
 

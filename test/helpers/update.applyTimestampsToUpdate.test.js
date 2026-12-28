@@ -58,4 +58,17 @@ describe('applyTimestampsToUpdate', function() {
       }
     });
   });
+
+  it('sets only top-level timestamps when using $push with nested children (gh-8799)', function() {
+    const update = { $push: { children: { name: 'child', subchildren: [{ name: 'subchild' }] } } };
+    const now = new Date('2016-01-01');
+    const res = applyTimestampsToUpdate(now, 'createdAt', 'updatedAt', update, {}, true);
+
+    // `applyTimestampsToChildren()` is responsible for timestamps within `$push`
+    assert.deepStrictEqual(res, {
+      $push: { children: { name: 'child', subchildren: [{ name: 'subchild' }] } },
+      $set: { updatedAt: now },
+      $setOnInsert: { createdAt: now }
+    });
+  });
 });

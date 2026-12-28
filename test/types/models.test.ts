@@ -1591,3 +1591,8 @@ async function gh16545() {
     }
   ]);
 }
+
+function modelNamespace() {
+  const TestModel = model('Test', new Schema({ name: String }));
+  expect(TestModel.namespace()).type.toBe<string>();
+}

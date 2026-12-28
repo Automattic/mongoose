@@ -181,3 +181,8 @@ function gh16033() {
       pipeline: basePipeline.pipeline()
     });
 }
+
+function aggregateOut() {
+  expect(Test.aggregate().out('outputCollection')).type.toBe<Aggregate<any[]>>();
+  expect(Test.aggregate().out({ db: 'otherdb', coll: 'outputCollection' })).type.toBe<Aggregate<any[]>>();
+}

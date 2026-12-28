@@ -71,9 +71,7 @@ declare module 'mongoose' {
     PopulateOption,
     SessionOption {
     limit?: number;
-    // @deprecated, use includeResultMetadata instead
     rawResult?: boolean;
-    includeResultMetadata?: boolean;
     ordered?: boolean;
     lean?: boolean;
     throwOnValidationError?: boolean;
@@ -741,6 +739,12 @@ declare module 'mongoose' {
 
     /** The name of the model */
     modelName: string;
+
+    /**
+     * Return the MongoDB namespace for this model as a string. The namespace is the database name,
+     * followed by '.', followed by the collection name.
+     */
+    namespace(): string;
 
     /** Populates document references. */
     populate(

@@ -708,6 +708,20 @@ describe('document', function() {
   });
 
   describe('toObject', function() {
+    it('supports passing options as a class instance', function() {
+      class ToObjectOptions {
+        constructor() {
+          this.virtuals = true;
+        }
+      }
+      const schema = new Schema({ name: String });
+      schema.virtual('upper').get(function() { return this.name.toUpperCase(); });
+      const Test = db.model('Test', schema);
+
+      const obj = new Test({ name: 'test' }).toObject(new ToObjectOptions());
+      assert.strictEqual(obj.upper, 'TEST');
+    });
+
     it('does not apply toObject functions of subdocuments to root document', async function() {
       const subdocSchema = new Schema({
         test: String,
@@ -4746,6 +4760,41 @@ describe('document', function() {
       // Assert
       assert.ok(receivedOptions, 'Subdoc pre save hook should receive options');
       assert.strictEqual(receivedOptions.customOption, 'test456');
+    });
+
+    it('tracks changes to the first subdocument added in a pre save hook on the parent', async function() {
+      const postSaveCalls = [];
+      const historySchema = new Schema({ message: String });
+      historySchema.post('save', function() {
+        postSaveCalls.push(this.message);
+      });
+
+      const userSchema = new Schema({
+        name: String,
+        history: [historySchema],
+        settings: new Schema({ theme: String }, { _id: false })
+      });
+      userSchema.pre('save', function() {
+        if (this.isModified('name')) {
+          this.history.push({ message: 'name: ' + this.name });
+        }
+        this.settings ??= { theme: 'light' };
+      });
+
+      const User = db.model('User', userSchema);
+
+      const user = await User.create({ name: 'John' });
+      assert.strictEqual(user.history[0].isNew, false);
+      assert.strictEqual(user.settings.isNew, false);
+      assert.deepStrictEqual(postSaveCalls, ['name: John']);
+
+      user.history[0].message = 'edited';
+      user.settings.theme = 'dark';
+      await user.save();
+
+      const fromDb = await User.findById(user._id).lean();
+      assert.deepStrictEqual(fromDb.history.map(({ message }) => message), ['edited']);
+      assert.deepStrictEqual(fromDb.settings, { theme: 'dark' });
     });
 
     it('post hooks on array child subdocs run after save (gh-5085) (gh-6926)', function() {

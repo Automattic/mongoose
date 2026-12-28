@@ -320,8 +320,20 @@ declare module 'mongoose' {
     cast(val: any, doc?: Document<any>, init?: boolean, prev?: any, options?: any): any;
     cast<ResultType>(val: any, doc?: Document<any>, init?: boolean, prev?: any, options?: any): ResultType;
 
+    /**
+     * Get/set the function used to cast arbitrary values to this particular schematype instance.
+     * Overrides `SchemaType.cast()`.
+     */
+    castFunction(caster?: Function | false | string, message?: string): Function | undefined;
+
     /** Sets a default value for this SchemaType. */
     default(val: any): any;
+
+    /**
+     * Performs a validation of `value` using the validators declared for this SchemaType.
+     * Rejects with the first validation error.
+     */
+    doValidate(value: any, scope?: any, options?: { path?: string }): Promise<void>;
 
     /** Adds a getter to this schematype. */
     get(fn: Function): this;

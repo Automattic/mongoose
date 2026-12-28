@@ -89,6 +89,20 @@ describe('schema', function() {
       done();
     });
 
+    it('supports validator objects that are class instances', async function() {
+      class MyValidator {
+        constructor() {
+          this.validator = v => v !== 'invalid';
+          this.message = 'custom message';
+        }
+      }
+      const schema = new Schema({ name: { type: String, validate: new MyValidator() } });
+      const Test = mongoose.model('ClassInstanceValidator', schema);
+
+      const err = await new Test({ name: 'invalid' }).validate().then(() => null, err => err);
+      assert.equal(err.errors.name.message, 'custom message');
+    });
+
     it('string enum', async function() {
       const Test = new Schema({
         complex: { type: String, enum: ['a', 'b', undefined, 'c', null] },
@@ -263,21 +277,54 @@ describe('schema', function() {
       assert.equal(Test.path('str').validators.length, 3);
     });
 
-    it('enum(null) removes the enum validator like enum(false)', async function() {
+    it('allowNull(true) removes the allowNull validator of a cloned array or subdocument path', async function() {
+      const subSchema = new Schema({ name: String });
       const Test = new Schema({
-        state: { type: String, enum: ['a', 'b'] },
-        status: { type: Number, enum: [1, 2] }
+        tags: { type: [String], allowNull: false },
+        docs: { type: [subSchema], allowNull: false },
+        nested: { type: subSchema, allowNull: false }
       });
 
-      Test.path('state').enum(null);
-      Test.path('status').enum(null);
+      const Clone = Test.clone();
 
-      assert.deepStrictEqual(Test.path('state').enumValues, []);
-      assert.deepStrictEqual(Test.path('status').enumValues, []);
-      assert.equal(Test.path('state').validators.length, 0);
-      assert.equal(Test.path('status').validators.length, 0);
-      await Test.path('state').doValidate('zzz');
-      await Test.path('status').doValidate(42);
+      for (const path of ['tags', 'docs', 'nested']) {
+        Clone.path(path).allowNull(true);
+
+        const allowNullValidators = Clone.path(path).validators.filter(v => v.type === 'allowNull');
+        assert.equal(allowNullValidators.length, 0, path);
+        await Clone.path(path).doValidate(null);
+        await assert.rejects(Test.path(path).doValidate(null), ValidatorError);
+      }
+    });
+
+    it('enum: [null] allows only null rather than removing the enum (gh-16812)', async function() {
+      const Test = new Schema({
+        state: { type: String, enum: [null] },
+        status: { type: Number, enum: [null] }
+      });
+
+      assert.deepStrictEqual(Test.path('state').enumValues, [null]);
+      assert.deepStrictEqual(Test.path('status').enumValues, [null]);
+      await Test.path('state').doValidate(null);
+      await Test.path('status').doValidate(null);
+      await assert.rejects(Test.path('state').doValidate('zzz'), { kind: 'enum' });
+      await assert.rejects(Test.path('status').doValidate(42), { kind: 'enum' });
+    });
+
+    it('enum with null as the first value (gh-16812)', async function() {
+      const Test = new Schema({
+        state: { type: String, enum: [null, 'a', 'b'] },
+        status: { type: Number, enum: [null, 1, 2] }
+      });
+
+      assert.deepStrictEqual(Test.path('state').enumValues, [null, 'a', 'b']);
+      assert.deepStrictEqual(Test.path('status').enumValues, [null, 1, 2]);
+      await Test.path('state').doValidate(null);
+      await Test.path('state').doValidate('a');
+      await Test.path('status').doValidate(null);
+      await Test.path('status').doValidate(1);
+      await assert.rejects(Test.path('state').doValidate('zzz'), { kind: 'enum' });
+      await assert.rejects(Test.path('status').doValidate(42), { kind: 'enum' });
     });
 
     it('string regexp', async function() {

@@ -128,6 +128,13 @@ declare module 'mongoose' {
      */
     $session(session?: ClientSession | null): ClientSession | null;
 
+    /**
+     * Getter/setter around whether this document will apply timestamps by
+     * default when using `save()` and `bulkSave()`.
+     */
+    $timestamps(): boolean | SchemaTimestampsConfig | undefined;
+    $timestamps(value: boolean | null): this;
+
     /** Alias for `set()`, used internally to avoid conflicts */
     $set(path: string | Record<string, any>, val: any, type: any, options?: DocumentSetOptions): this;
     $set(path: string | Record<string, any>, val: any, options?: DocumentSetOptions): this;

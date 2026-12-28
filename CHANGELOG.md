@@ -1,3 +1,69 @@
+9.13.7 / 2026-12-27
+===================
+ * fix(document): track changes to the first subdocument added in a pre('save') hook #16943 [qiushi-dev](https://github.com/qiushi-dev)
+ * perf(query): avoid copying filter into $setDefaultsOnInsert - not necessary since MongoDB 5 #16954
+ * fix(cursor): remove abort listener when eachAsync() is done #16964 [adiig7](https://github.com/adiig7)
+ * fix(cursor): close cursor when leaving a for await loop early #16963 #16962 [adiig7](https://github.com/adiig7)
+ * fix(aggregate): filter by discriminator key when using aggregation cursor #16844 [akashdeep62992-star](https://github.com/akashdeep62992-star)
+ * fix(cursor): apply lean transform and versionKey options #16848 [rafay247](https://github.com/rafay247)
+ * fix(document): apply getters to map values in toObject({ getters: true }) #16870 #16869 [Dhruv-Sh-git](https://github.com/Dhruv-Sh-git)
+ * fix(query): keep nested object updates on embedded discriminators #16866 [RadmehrVafadar](https://github.com/RadmehrVafadar)
+ * fix(update): keep $pull conditions on paths not in the schema with strictQuery: true #16945 [PedroHenrique0713](https://github.com/PedroHenrique0713)
+ * fix(update): run update validators on the values of a map that is set as a whole #16933 #16932 [zeeshanalico](https://github.com/zeeshanalico)
+ * fix(query): avoid storing query operators when upserting with an empty update #16912 [clean99](https://github.com/clean99)
+ * fix(schema): apply excludeIndexes to embedded discriminators #16907 #16906 [zeeshanalico](https://github.com/zeeshanalico)
+ * fix(cursor): report errors thrown by map() and transform functions #16903 [AhmetHakanGumus](https://github.com/AhmetHakanGumus)
+ * fix(update): don't overwrite single-element $all filter value with default on upsert #16914 #16913 [batuhan-demir](https://github.com/batuhan-demir)
+ * fix(model): apply virtuals to subdocuments in maps in applyVirtuals() #16935 [PettingFishV](https://github.com/PettingFishV)
+ * fix(update): skip defaults on $rename targets when upserting #16918 #16917 [batuhan-demir](https://github.com/batuhan-demir)
+ * fix(schema): don't require conditionally required paths with a message in toJSONSchema() #16923 #16922 [ashokram-si](https://github.com/ashokram-si)
+ * docs: use the permissive model in the strict mode example #16845 [Alind1007](https://github.com/Alind1007)
+ * docs(typescript): narrow nullable references in populate examples #16867 #12664 [Mevinb](https://github.com/Mevinb)
+ * docs(types): correct auth.username in ConnectOptions comment #16884
+
+9.13.6 / 2026-12-15
+===================
+ * perf(document): avoid exponential recursion in isDirectModified() for deeply nested paths #16832 #16827 [mayur-dhavan](https://github.com/mayur-dhavan)
+ * perf: faster isPOJO check, avoid requiring POJO for certain option calls where generic object is a better check #16842
+ * fix(setDefaultsOnInsert): apply sibling defaults for dotted filter paths #16835 #16834 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix: handle $and, $or, $nor, $_internalSchemaXor + $in in setDefaultsOnInsert filter handling #16843 #16835
+ * fix(query): don't treat _id: 1 as inclusive projection, handle _id: 1 with $elemMatch and minus paths #16825 #16804
+ * fix(schema): support $gt/$gte/$lt/$lte and inherit query conditional handlers on UUID #16830 [vincentKiee](https://github.com/vincentKiee)
+ * fix(populate): throw readable error when inclusive projection leaves out refPath #16826 [lumpen-mya](https://github.com/lumpen-mya)
+ * fix(connection): record model lookup failures in bulkWrite results #16807 #16806 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix(model): keep _id in hydrate() projections like MongoDB does #16803 [yuyongyan29-dev](https://github.com/yuyongyan29-dev)
+ * chore: use github vulnerability reporting and include scope to reduce false positive reports #16841 [katzj](https://github.com/katzj)
+ * docs(schematypes): fix shadowed Number in alias example and UUID example for Mongoose 9 [imeerkhurram](https://github.com/imeerkhurram)
+ * docs: make the id getter examples runnable together #16838 [Alind1007](https://github.com/Alind1007)
+
+8.24.15 / 2026-12-15
+====================
+ * perf(document): avoid exponential recursion in isDirectModified() for deeply nested paths #16832 #16827 [mayur-dhavan](https://github.com/mayur-dhavan)
+ * perf(subdocument): check isNew before isDirectModified() in markModified() #16828 #16827 #16743 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+
+8.24.14 / 2026-12-14
+====================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just `__proto__`
+
+9.13.5 / 2026-12-14
+===================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just __proto__
+
+9.13.4 / 2026-12-09
+===================
+ * fix(schema): treat enum(null) as adding null to enum values for backwards compatibility #16820 #16812
+ * fix(document): skip save() if skipMiddlewareFunction is thrown from pre('save') and avoid skipMiddlewareFunction in pre('validate') skipping save #16821 #16819 #16818
+ * fix(validation): handle pending validators after a synchronous failure #16809 #16808 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * types: add Document.prototype.$timestamps() and Connection.prototype.removeDb() #16822 [vansharora21](https://github.com/vansharora21)
+ * types: add missing Model.namespace(), Aggregate#out(), Query#isPathSelectedInclusive(), SchemaType#castFunction() and #doValidate() #16823 [vansharora21](https://github.com/vansharora21)
+
+8.24.13 / 2026-12-08
+====================
+ * fix: avoid special properties in aggregate and query setOptions logic
+ * types(document): add missing typings for $init(), $isModified(), $populated() and $validate() #16791 [akashdeep62992-star](https://github.com/akashdeep62992-star)
+
 9.13.3 / 2026-12-08
 ===================
  * perf(document): skip $isModified() when setting nested paths without a prior value #16790 #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)

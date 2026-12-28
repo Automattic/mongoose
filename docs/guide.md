@@ -742,13 +742,14 @@ schema, you may disable it by passing this option at schema construction time.
 const schema = new Schema({ name: String });
 const Page = mongoose.model('Page', schema);
 const p = new Page({ name: 'mongodb.org' });
-console.log(p.id); // '50341373e894ad16347efe01'
+console.log(p.id === p._id.toString()); // true
 
 // disabled id
-const schema = new Schema({ name: String }, { id: false });
-const Page = mongoose.model('Page', schema);
-const p = new Page({ name: 'mongodb.org' });
-console.log(p.id); // undefined
+const noIdSchema = new Schema({ name: String }, { id: false });
+const PageWithoutId = mongoose.model('PageWithoutId', noIdSchema);
+const page = new PageWithoutId({ name: 'mongodb.org' });
+console.log(page.id); // undefined
+console.log(page._id instanceof mongoose.Types.ObjectId); // true
 ```
 
 ## option: _id {#_id}
@@ -890,15 +891,15 @@ model constructor that were not specified in our schema do not get saved to
 the db.
 
 ```javascript
-const thingSchema = new Schema({ /* ... */ })
+const thingSchema = new Schema({ /* ... */ });
 const Thing = mongoose.model('Thing', thingSchema);
 const thing = new Thing({ iAmNotInTheSchema: true });
-thing.save(); // iAmNotInTheSchema is not saved to the db
+await thing.save(); // iAmNotInTheSchema is not saved to the db
 
-// set to false..
-const thingSchema = new Schema({ /* ... */ }, { strict: false });
-const thing = new Thing({ iAmNotInTheSchema: true });
-thing.save(); // iAmNotInTheSchema is now saved to the db!!
+const looseSchema = new Schema({ /* ... */ }, { strict: false });
+const LooseThing = mongoose.model('LooseThing', looseSchema);
+const looseThing = new LooseThing({ iAmNotInTheSchema: true });
+await looseThing.save(); // iAmNotInTheSchema is saved to the db
 ```
 
 This also affects the use of `doc.set()` to set a property value.
@@ -916,8 +917,9 @@ boolean argument:
 
 ```javascript
 const Thing = mongoose.model('Thing');
-const thing = new Thing(doc, true);  // enables strict mode
-const thing = new Thing(doc, false); // disables strict mode
+const doc = { iAmNotInTheSchema: true };
+const strictThing = new Thing(doc, true); // enables strict mode
+const looseThing = new Thing(doc, false); // disables strict mode
 ```
 
 The `strict` option may also be set to `"throw"` which will cause errors

@@ -42,7 +42,7 @@ declare module 'mongoose' {
     bufferCommands?: boolean;
     /** The name of the database you want to use. If not provided, Mongoose uses the database name from connection string. */
     dbName?: string;
-    /** username for authentication, equivalent to `options.auth.user`. Maintained for backwards compatibility. */
+    /** username for authentication, equivalent to `options.auth.username`. Maintained for backwards compatibility. */
     user?: string;
     /** password for authentication, equivalent to `options.auth.password`. Maintained for backwards compatibility. */
     pass?: string;
@@ -247,6 +247,12 @@ declare module 'mongoose' {
      * - 99 = uninitialized
      */
     readonly readyState: ConnectionStates;
+
+    /**
+     * Removes the database connection with the given name created with `useDb()`.
+     * Throws an error if the database connection was not found.
+     */
+    removeDb(name: string): this;
 
     /** Sets the value of the option `key`. */
     set(key: string, value: any): any;

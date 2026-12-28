@@ -12272,6 +12272,22 @@ describe('document', function() {
       assert.strictEqual(res.zero, 1);
     });
 
+    it('adds the default only once if the document is saved again', async function() {
+      const Test = db.model('Test', new Schema({ count: { type: Number, default: 5 } }));
+      const { insertedId } = await Test.collection.insertOne({});
+
+      const doc = await Test.findById(insertedId);
+      doc.$inc('count', 1);
+      await doc.save();
+      doc.$inc('count', 1);
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { count: 1 } });
+      await doc.save();
+
+      assert.strictEqual(doc.count, 7);
+      const res = await Test.findById(insertedId).lean();
+      assert.strictEqual(res.count, 7);
+    });
+
     it('increments paths that are not in the schema with `strict: false`', async function() {
       const Test = db.model('Test', new Schema({}, { strict: false }));
       const { insertedId } = await Test.collection.insertOne({ count: 1, str: 'foo' });

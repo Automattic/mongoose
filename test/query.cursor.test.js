@@ -1209,6 +1209,21 @@ describe('QueryCursor', function() {
     }
   });
 
+  it('emits driver cursor close errors when the stream ends', async function() {
+    const cursor = Model.find().cursor();
+    const driverCursor = await cursor.getDriverCursor();
+    const closeError = new Error('driver cursor close failed');
+    sinon.stub(driverCursor, 'close').callThrough().onFirstCall().rejects(closeError);
+    const errors = [];
+    cursor.on('error', error => errors.push(error));
+    const closed = new Promise(resolve => cursor.once('close', resolve));
+
+    cursor.resume();
+    await closed;
+
+    assert.deepStrictEqual(errors, [closeError]);
+  });
+
   it('emits the error passed to destroy() (gh-16609)', async function() {
     const cursor = Model.find().cursor();
     const driverCursor = await cursor.getDriverCursor();

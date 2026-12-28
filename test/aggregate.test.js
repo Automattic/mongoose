@@ -8,6 +8,7 @@ const start = require('./common');
 
 const assert = require('assert');
 const { once } = require('events');
+const sinon = require('sinon');
 const stream = require('stream');
 
 const Aggregate = require('../lib/aggregate');
@@ -1339,6 +1340,22 @@ describe('aggregate: ', function() {
       break;
     }
     assert.ok(cursor.cursor.killed);
+  });
+
+  it('cursor() emits driver cursor close errors when the stream ends', async function() {
+    const Test = db.model('Test', new Schema({ name: String }));
+    const cursor = Test.aggregate([{ $match: {} }]).cursor();
+    const [driverCursor] = await once(cursor, 'cursor');
+    const closeError = new Error('driver cursor close failed');
+    sinon.stub(driverCursor, 'close').callThrough().onFirstCall().rejects(closeError);
+    const errors = [];
+    cursor.on('error', error => errors.push(error));
+    const closed = new Promise(resolve => cursor.once('close', resolve));
+
+    cursor.resume();
+    await closed;
+
+    assert.deepStrictEqual(errors, [closeError]);
   });
 
   it('cursor() emits the error passed to destroy() (gh-16609)', async function() {

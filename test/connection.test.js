@@ -425,21 +425,16 @@ describe('connections:', function() {
     });
   });
 
-  it('force close (gh-5664)', function(done) {
-    const opts = {};
-    const db = mongoose.createConnection(start.uri, opts);
+  it('force close (gh-5664)', async function() {
+    const db = await mongoose.createConnection(start.uri).asPromise();
     const coll = db.collection('Test');
-    db.asPromise().then(function() {
-      setTimeout(function() {
-        coll.insertOne({ x: 1 }, function(error) {
-          assert.ok(error);
-          done();
-        });
-      }, 100);
 
-      // Force close
-      db.close(true);
-    });
+    await db.close(true);
+
+    assert.throws(
+      () => coll.insertOne({ x: 1 }, () => {}),
+      /Connection was force closed/
+    );
   });
 
   it('destroy connection and remove it permanently', async function() {

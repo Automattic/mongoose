@@ -1,7 +1,7 @@
 {
   "name": "mongoose",
   "description": "Mongoose MongoDB ODM",
-  "version": "9.13.6",
+  "version": "9.13.7",
   "author": "Guillermo Rauch <guillermo@learnboost.com>",
   "keywords": [
     "mongodb",
@@ -55,7 +55,7 @@
     "mocha": "12.0.3",
     "moment": "2.31.0",
     "mongodb-client-encryption": "~8.0",
-    "mongodb-memory-server": "11.4.0",
+    "mongodb-memory-server": "12.1.0",
     "mongodb-runner": "^6.0.0",
     "ncp": "^2.0.0",
     "pug": "3.0.4",

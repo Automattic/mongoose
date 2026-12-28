@@ -9739,6 +9739,35 @@ describe('document', function() {
     assert.ok(docFromValidation === user);
   });
 
+  it('passes document as an argument to `required` function if path was loaded as null', async function() {
+    const Order = db.model('Test', new Schema({
+      status: String,
+      trackingNumber: { type: String, required: doc => doc?.status === 'shipped' }
+    }));
+    const { _id } = await Order.create({ status: 'pending', trackingNumber: null });
+
+    const order = await Order.findById(_id);
+    order.status = 'shipped';
+    const err = await order.save().then(() => null, err => err);
+    assert.equal(err?.errors['trackingNumber'].kind, 'required');
+  });
+
+  it('passes document as an argument to `required` function on 2nd save if path was loaded as null', async function() {
+    const Order = db.model('Test', new Schema({
+      status: String,
+      trackingNumber: { type: String, required: doc => doc?.status === 'shipped' }
+    }));
+    const { _id } = await Order.create({ status: 'pending', trackingNumber: null });
+
+    const order = await Order.findById(_id);
+    order.status = 'packed';
+    await order.save();
+
+    order.status = 'shipped';
+    const err = await order.save().then(() => null, err => err);
+    assert.equal(err?.errors['trackingNumber'].kind, 'required');
+  });
+
   it('works with path named isSelected (gh-9438)', async function() {
     const categorySchema = new Schema({
       name: String,

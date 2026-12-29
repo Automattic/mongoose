@@ -2065,6 +2065,58 @@ describe('connections:', function() {
     assert.deepStrictEqual(fromDb.items.map(item => item.qty), [10, 20]);
   });
 
+  it('connection bulkWrite() uses currentTime from the timestamps option', async function() {
+    const version = await start.mongodVersion();
+    if (version[0] < 8) {
+      this.skip();
+      return;
+    }
+
+    const db = start();
+    const schema = new Schema(
+      { name: String, createdAt: Number, updatedAt: Number },
+      { timestamps: { currentTime: () => 42 } }
+    );
+    const Test = db.model('Test', schema);
+
+    for (const ordered of [true, false]) {
+      await Test.deleteMany({});
+      await Test.create({ name: 'one' }, { name: 'many' });
+      await Test.updateMany({}, { updatedAt: 1 }, { timestamps: false });
+
+      await db.bulkWrite([
+        {
+          model: 'Test',
+          name: 'updateOne',
+          filter: { name: 'one' },
+          update: { name: 'one updated' }
+        },
+        {
+          model: 'Test',
+          name: 'updateMany',
+          filter: { name: 'many' },
+          update: { name: 'many updated' }
+        },
+        {
+          model: 'Test',
+          name: 'updateOne',
+          filter: { name: 'new' },
+          update: { name: 'new' },
+          upsert: true
+        }
+      ], { ordered });
+
+      const docs = await Test.find().sort({ name: 1 }).lean();
+      assert.deepStrictEqual(docs.map(doc => [doc.name, doc.createdAt, doc.updatedAt]), [
+        ['many updated', 42, 42],
+        ['new', 42, 42],
+        ['one updated', 42, 42]
+      ]);
+    }
+
+    await db.close();
+  });
+
   it('connection bulkWrite() unordered throws write errors (gh-16601)', async function() {
     const db = start();
 

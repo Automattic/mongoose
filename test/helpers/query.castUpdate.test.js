@@ -218,6 +218,15 @@ describe('castUpdate', function() {
     assert.deepEqual(castedUpdate, { $set: { $in: { count: '42' } } });
   });
 
+  it('uses an empty $setOnInsert when upserting with an empty update', function() {
+    const schema = new Schema({ name: String, age: Number });
+    const filter = { name: 'test', age: { $gt: 18 } };
+
+    const res = castUpdate(schema, {}, { upsert: true }, null, filter);
+    assert.deepStrictEqual(res, { $setOnInsert: {} });
+    assert.deepStrictEqual(filter, { name: 'test', age: { $gt: 18 } });
+  });
+
   it('aggregates cast errors from $rename', function() {
     const schema = new Schema({ name: String, email: String });
     const update = { $rename: { name: null, email: null } };

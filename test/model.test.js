@@ -9700,6 +9700,99 @@ describe('Model', function() {
       assert.equal(res.members[1].lowercase, 'steve');
     });
 
+    it('applies virtuals to subdocuments defined on a model discriminator', function() {
+      const itemSchema = new Schema({ name: String });
+      itemSchema.virtual('upper').get(function() {
+        return this.name.toUpperCase();
+      });
+      const eventSchema = new Schema({ title: String, previousItem: itemSchema });
+      eventSchema.virtual('label').get(function() {
+        return this.title.toUpperCase();
+      });
+      const Event = db.model('Event', eventSchema);
+      Event.discriminator('Order', new Schema({ item: itemSchema }));
+
+      const obj = { __t: 'Order', title: 'Sale', previousItem: { name: 'coffee' }, item: { name: 'tea' } };
+      Event.applyVirtuals(obj);
+
+      assert.strictEqual(obj.label, 'SALE');
+      assert.strictEqual(obj.previousItem.upper, 'COFFEE');
+      assert.strictEqual(obj.item.upper, 'TEA');
+    });
+
+    it('applies subdocument virtuals for each embedded discriminator in arrays and maps', function() {
+      const itemSchema = new Schema({ name: String });
+      itemSchema.virtual('upper').get(function() {
+        return this.name.toUpperCase();
+      });
+      const eventSchema = new Schema({}, { discriminatorKey: 'kind' });
+      const batchSchema = new Schema({ events: [eventSchema], byName: { type: Map, of: eventSchema.clone() } });
+      for (const path of ['events', 'byName.$*']) {
+        batchSchema.path(path).discriminator('Order', new Schema({ item: itemSchema }), 'order');
+        batchSchema.path(path).discriminator('Return', new Schema({ reason: itemSchema }), 'return');
+      }
+      const Batch = db.model('Batch', batchSchema);
+      const obj = {
+        events: [{ kind: 'order', item: { name: 'tea' } }, null, { kind: 'return', reason: { name: 'damaged' } }],
+        byName: new Map([
+          ['order', { kind: 'order', item: { name: 'coffee' } }],
+          ['return', { kind: 'return', reason: { name: 'duplicate' } }],
+          ['missing', null]
+        ])
+      };
+      Batch.applyVirtuals(obj);
+
+      assert.strictEqual(obj.events[0].item.upper, 'TEA');
+      assert.strictEqual(obj.events[1], null);
+      assert.strictEqual(obj.events[2].reason.upper, 'DAMAGED');
+      assert.strictEqual(obj.byName.get('order').item.upper, 'COFFEE');
+      assert.strictEqual(obj.byName.get('return').reason.upper, 'DUPLICATE');
+      assert.strictEqual(obj.byName.get('missing'), null);
+    });
+
+    it('applies virtuals once to map subdocuments on discriminators', function() {
+      const itemSchema = new Schema({ name: String });
+      itemSchema.virtual('count').get(v => (v ?? 0) + 1);
+      const eventSchema = new Schema({ baseItems: { type: Map, of: itemSchema } });
+      const Event = db.model('Event', eventSchema);
+      Event.discriminator('Order', new Schema({ items: { type: Map, of: itemSchema } }));
+
+      const obj = { __t: 'Order', baseItems: { a: { name: 'tea' } }, items: { b: { name: 'coffee' } } };
+      Event.applyVirtuals(obj);
+
+      assert.strictEqual(obj.baseItems.a.count, 1);
+      assert.strictEqual(obj.items.b.count, 1);
+    });
+
+    it('handles virtuals in subdocuments inside maps', async function() {
+      const userSchema = new Schema({
+        name: String
+      });
+      userSchema.virtual('uppercase').get(function() {
+        return this.name.toUpperCase();
+      });
+      const teamSchema = new Schema({
+        users: { type: Map, of: userSchema }
+      });
+      const groupSchema = new Schema({
+        leaders: { type: Map, of: userSchema },
+        nested: { leaders: { type: Map, of: userSchema } },
+        teams: [teamSchema]
+      });
+      const Group = db.model('Group', groupSchema);
+
+      const res = Group.applyVirtuals({
+        leaders: { main: { name: 'Bill' } },
+        nested: { leaders: new Map([['main', { name: 'John' }]]) },
+        teams: [{ users: { a: { name: 'Steve' } } }, {}, { users: { b: null } }]
+      });
+      assert.strictEqual(res.leaders.main.uppercase, 'BILL');
+      assert.strictEqual(res.nested.leaders.get('main').uppercase, 'JOHN');
+      assert.strictEqual(res.teams[0].users.a.uppercase, 'STEVE');
+      assert.strictEqual(res.teams[1].users, undefined);
+      assert.strictEqual(res.teams[2].users.b, null);
+    });
+
     it('handles virtuals on nested paths', async function() {
       const userSchema = new Schema({
         name: {
@@ -9835,6 +9928,26 @@ describe('Model', function() {
       assert.strictEqual(res.name.last, 'Gates');
       assert.strictEqual(res.fullName, 'Bill Gates');
       assert.strictEqual(res.friend, null);
+    });
+
+    it('handles a nested path that is null', async function() {
+      const userSchema = new Schema({
+        name: { first: String, last: String }
+      });
+      userSchema.virtual('name.full').get(function() {
+        return this.name?.first == null ? null : this.name.first + ' ' + this.name.last;
+      });
+      const User = db.model('User', userSchema);
+
+      const doc = User.hydrate({ name: null });
+      assert.deepStrictEqual(doc.toObject({ virtuals: true }).name, { full: null });
+
+      assert.deepStrictEqual(User.applyVirtuals({ name: null }).name, { full: null });
+      assert.deepStrictEqual(User.applyVirtuals({}).name, { full: null });
+      assert.deepStrictEqual(
+        User.applyVirtuals({ name: { first: 'Bill', last: 'Gates' } }).name,
+        { first: 'Bill', last: 'Gates', full: 'Bill Gates' }
+      );
     });
   });
 

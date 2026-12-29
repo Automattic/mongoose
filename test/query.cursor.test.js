@@ -319,6 +319,25 @@ describe('QueryCursor', function() {
       assert.equal(doc2.name, 'Slash_next');
       assert.equal(doc2.test, 'test');
     });
+
+    it('reports errors thrown by the mapper', async function() {
+      const mapper = () => { throw new Error('map failed'); };
+
+      await assert.rejects(Model.find().cursor().map(mapper).next(), /map failed/);
+      await assert.rejects(Model.find().cursor({ transform: mapper }).next(), /map failed/);
+      await assert.rejects(Model.find().cursor().map(mapper).eachAsync(() => {}), /map failed/);
+      await assert.rejects(async() => {
+        // eslint-disable-next-line no-unused-vars
+        for await (const doc of Model.find().cursor().map(mapper)) {
+          // Should not get here
+        }
+      }, /map failed/);
+
+      const stream = Model.find().cursor().map(mapper);
+      stream.resume();
+      const [err] = await once(stream, 'error');
+      assert.strictEqual(err.message, 'map failed');
+    });
   });
 
   describe('#eachAsync()', function() {
@@ -1029,6 +1048,46 @@ describe('QueryCursor', function() {
       then(() => null, err => err);
     assert.ok(err);
     assert.ok(err.message.includes('skipMiddlewareFunction'), err.message);
+  });
+
+  describe('stopping a for/await/of loop early', function() {
+    beforeEach(async function() {
+      await Model.create({ name: 'Duff' }, { name: 'Izzy' }, { name: 'Steven' });
+    });
+
+    it('closes the MongoDB driver cursor on `break`', async function() {
+      const cursor = Model.find().cursor({ batchSize: 2 });
+      for await (const doc of cursor) {
+        assert.ok(doc.name);
+        break;
+      }
+      assert.ok(cursor.cursor.killed);
+      await assert.rejects(cursor.next(), /Cannot call `next\(\)` on a closed cursor/);
+    });
+
+    it('closes the MongoDB driver cursor if the loop body throws', async function() {
+      const cursor = Model.find().lean().cursor({ batchSize: 2 });
+      await assert.rejects(async() => {
+        for await (const doc of cursor) {
+          throw new Error('Oops ' + typeof doc.name);
+        }
+      }, /Oops string/);
+      assert.ok(cursor.cursor.killed);
+    });
+
+    it('can iterate again after `rewind()`', async function() {
+      const cursor = Model.find().sort({ name: 1 }).cursor({ batchSize: 2 });
+      for await (const doc of cursor) {
+        assert.strictEqual(doc.name, 'Axl');
+        break;
+      }
+      cursor.rewind();
+      const names = [];
+      for await (const doc of cursor) {
+        names.push(doc.name);
+      }
+      assert.deepStrictEqual(names, ['Axl', 'Duff', 'Izzy', 'Slash', 'Steven']);
+    });
   });
 
   it('returns the underlying Node driver cursor with getDriverCursor()', async function() {

@@ -1,3 +1,41 @@
+9.14.1 / 2026-12-29
+===================
+ * feat: actually upgrade MongoDB driver to ~7.10
+
+9.14.0 / 2026-12-29
+===================
+ * feat: upgrade MongoDB driver to ~7.10 #16849 [oscarmaia](https://github.com/oscarmaia)
+ * feat(schema): emit built-in string and number validators in toJSONSchema() #16948 [3mrmousa](https://github.com/3mrmousa)
+ * feat(document): support $inc() on Int32, Double and BigInt paths #16960 [Ayush277](https://github.com/Ayush277)
+ * fix(cursor): apply global maxTimeMS and allowDiskUse to query and aggregation cursors #16916 #16915 [batuhan-demir](https://github.com/batuhan-demir)
+ * fix(query): keep array filters that start with $nor #16976 [AyazAI](https://github.com/AyazAI)
+ * fix(update): set timestamps on intermediate subdocs when setting or pushing deeply nested subdoc #16979 #8809
+ * fix(document): keep a $set when $inc() is called on the same path before save() #16973 #16885 [miit-daga](https://github.com/miit-daga)
+ * fix(buffer): track changes made with newer Buffer methods #16971 [garvit-pandia](https://github.com/garvit-pandia)
+
+9.13.7 / 2026-12-27
+===================
+ * fix(document): track changes to the first subdocument added in a pre('save') hook #16943 [qiushi-dev](https://github.com/qiushi-dev)
+ * perf(query): avoid copying filter into $setDefaultsOnInsert - not necessary since MongoDB 5 #16954
+ * fix(cursor): remove abort listener when eachAsync() is done #16964 [adiig7](https://github.com/adiig7)
+ * fix(cursor): close cursor when leaving a for await loop early #16963 #16962 [adiig7](https://github.com/adiig7)
+ * fix(aggregate): filter by discriminator key when using aggregation cursor #16844 [akashdeep62992-star](https://github.com/akashdeep62992-star)
+ * fix(cursor): apply lean transform and versionKey options #16848 [rafay247](https://github.com/rafay247)
+ * fix(document): apply getters to map values in toObject({ getters: true }) #16870 #16869 [Dhruv-Sh-git](https://github.com/Dhruv-Sh-git)
+ * fix(query): keep nested object updates on embedded discriminators #16866 [RadmehrVafadar](https://github.com/RadmehrVafadar)
+ * fix(update): keep $pull conditions on paths not in the schema with strictQuery: true #16945 [PedroHenrique0713](https://github.com/PedroHenrique0713)
+ * fix(update): run update validators on the values of a map that is set as a whole #16933 #16932 [zeeshanalico](https://github.com/zeeshanalico)
+ * fix(query): avoid storing query operators when upserting with an empty update #16912 [clean99](https://github.com/clean99)
+ * fix(schema): apply excludeIndexes to embedded discriminators #16907 #16906 [zeeshanalico](https://github.com/zeeshanalico)
+ * fix(cursor): report errors thrown by map() and transform functions #16903 [AhmetHakanGumus](https://github.com/AhmetHakanGumus)
+ * fix(update): don't overwrite single-element $all filter value with default on upsert #16914 #16913 [batuhan-demir](https://github.com/batuhan-demir)
+ * fix(model): apply virtuals to subdocuments in maps in applyVirtuals() #16935 [PettingFishV](https://github.com/PettingFishV)
+ * fix(update): skip defaults on $rename targets when upserting #16918 #16917 [batuhan-demir](https://github.com/batuhan-demir)
+ * fix(schema): don't require conditionally required paths with a message in toJSONSchema() #16923 #16922 [ashokram-si](https://github.com/ashokram-si)
+ * docs: use the permissive model in the strict mode example #16845 [Alind1007](https://github.com/Alind1007)
+ * docs(typescript): narrow nullable references in populate examples #16867 #12664 [Mevinb](https://github.com/Mevinb)
+ * docs(types): correct auth.username in ConnectOptions comment #16884
+
 9.13.6 / 2026-12-15
 ===================
  * perf(document): avoid exponential recursion in isDirectModified() for deeply nested paths #16832 #16827 [mayur-dhavan](https://github.com/mayur-dhavan)

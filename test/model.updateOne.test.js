@@ -1139,6 +1139,23 @@ describe('model: updateOne:', function() {
     }
   });
 
+  it('casts updates when an array filter selects an embedded discriminator with `$eq` or `$in`', async function() {
+    const schema = new Schema({ events: [new Schema({}, { discriminatorKey: 'kind', _id: false })] });
+    schema.path('events').discriminator('Click', new Schema({ count: Number }, { _id: false }), 'click');
+    const Test = db.model('Test', schema);
+
+    for (const kind of [{ $eq: 'click' }, { $in: ['click'] }]) {
+      const { _id } = await Test.create({ events: [{ kind: 'click', count: 1 }] });
+      await Test.updateOne(
+        { _id },
+        { $set: { 'events.$[event].count': '2' } },
+        { arrayFilters: [{ 'event.kind': kind, 'event.count': '1' }] }
+      );
+      const doc = await Test.findById(_id).lean().orFail();
+      assert.deepStrictEqual(doc.events, [{ kind: 'click', count: 2 }]);
+    }
+  });
+
   it('handles nullish update with arrayFilters', async function() {
     const schema = new Schema({ toppings: [{ name: String }] });
     const Breakfast = db.model('Test', schema);

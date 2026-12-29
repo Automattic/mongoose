@@ -304,6 +304,24 @@ describe('cast: ', function() {
     });
   });
 
+  it('uses the embedded discriminator schema when the filter has a custom discriminator value', function() {
+    const eventSchema = new Schema({}, { discriminatorKey: 'kind' });
+    const schema = new Schema({ event: eventSchema, events: [eventSchema] });
+    schema.path('event').discriminator('CastClick', new Schema({ count: Number }), 'click');
+    schema.path('events').discriminator('CastClick', new Schema({ count: Number }), 'click');
+
+    for (const kind of ['click', { $eq: 'click' }, { $in: ['click'] }]) {
+      assert.deepStrictEqual(
+        cast(schema, { 'event.kind': kind, 'event.count': '42' }),
+        { 'event.kind': kind, 'event.count': 42 }
+      );
+      assert.deepStrictEqual(
+        cast(schema, { 'events.kind': kind, 'events.count': '42' }),
+        { 'events.kind': kind, 'events.count': 42 }
+      );
+    }
+  });
+
   it('treats unknown operators as passthrough (gh-15170)', function() {
     const schema = new Schema({ x: Boolean });
     assert.deepEqual(cast(schema, { x: { $someConditional: 'true' } }),

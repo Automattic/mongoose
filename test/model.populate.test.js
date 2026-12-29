@@ -8760,6 +8760,23 @@ describe('model: populate:', function() {
       assert.equal(res.list[4].data.sourceId, 456);
     });
 
+    it('populates refPath in an embedded discriminator with a custom value', async function() {
+      const Image = db.model('Image', new Schema({ imageName: String }));
+      const itemSchema = new Schema({}, { discriminatorKey: 'kind', _id: false });
+      const schema = new Schema({ list: [itemSchema] });
+      schema.path('list').discriminator('Attachment', new Schema({
+        data: { type: ObjectId, refPath: 'list.model' },
+        model: String
+      }, { _id: false }), 'attachment');
+      const Example = db.model('Test', schema);
+
+      const image = await Image.create({ imageName: 'image' });
+      await Example.create({ list: [{ kind: 'attachment', data: image._id, model: 'Image' }] });
+
+      const res = await Example.findOne().populate('list.data').orFail();
+      assert.equal(res.list[0].data.imageName, 'image');
+    });
+
     it('excluding foreignField using minus path deselects foreignField (gh-8460)', async function() {
       const schema = Schema({ specialId: String });
 

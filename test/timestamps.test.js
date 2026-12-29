@@ -1169,6 +1169,77 @@ describe('timestamps', function() {
       assert.ok(res.children[1].createdAt > start);
     });
   });
+
+  describe('replacing an element of a document array in an update', function() {
+    let Test;
+    let doc;
+
+    beforeEach(async function() {
+      const childSchema = new Schema({ name: String, count: Number }, { _id: false, timestamps: true });
+      Test = db.model('Test', new Schema({ children: [childSchema] }));
+      doc = await Test.create({ children: [{ name: 'a', count: 1 }, { name: 'b', count: 1 }] });
+      await Test.collection.updateOne({ _id: doc._id }, { $unset: { 'children.$[].updatedAt': 1 } });
+    });
+
+    it('sets updatedAt with the positional operator', async function() {
+      await Test.updateOne({ _id: doc._id, 'children.name': 'b' }, { $set: { 'children.$': { name: 'b', count: '2' } } });
+      const { children } = await Test.findById(doc._id).lean().orFail();
+      assert.strictEqual(children[1].count, 2);
+      assert.ok(children[1].updatedAt instanceof Date);
+      assert.strictEqual(children[0].updatedAt, undefined);
+    });
+
+    it('sets updatedAt with an array filter', async function() {
+      await Test.updateOne(
+        { _id: doc._id },
+        { $set: { 'children.$[child]': { name: 'b', count: '2' } } },
+        { arrayFilters: [{ 'child.name': 'b' }] }
+      );
+      const { children } = await Test.findById(doc._id).lean().orFail();
+      assert.strictEqual(children[1].count, 2);
+      assert.ok(children[1].updatedAt instanceof Date);
+      assert.strictEqual(children[0].updatedAt, undefined);
+    });
+
+    it('sets updatedAt with the all positional operator', async function() {
+      await Test.updateOne({ _id: doc._id }, { $set: { 'children.$[]': { name: 'c', count: '2' } } });
+      const { children } = await Test.findById(doc._id).lean().orFail();
+      assert.deepStrictEqual(children.map(child => child.count), [2, 2]);
+      assert.ok(children.every(child => child.updatedAt instanceof Date));
+    });
+
+    it('sets updatedAt in bulkWrite()', async function() {
+      await Test.bulkWrite([{
+        updateOne: {
+          filter: { _id: doc._id, 'children.name': 'b' },
+          update: { $set: { 'children.$': { name: 'b', count: '2' } } }
+        }
+      }]);
+      const { children } = await Test.findById(doc._id).lean().orFail();
+      assert.strictEqual(children[1].count, 2);
+      assert.ok(children[1].updatedAt instanceof Date);
+    });
+
+    it('throws a CastError if the new element is a primitive', async function() {
+      await assert.rejects(
+        Test.updateOne({ _id: doc._id, 'children.name': 'b' }, { $set: { 'children.$': 'str' } }),
+        { name: 'CastError' }
+      );
+    });
+
+    it('allows null elements', async function() {
+      await Test.updateOne({ _id: doc._id }, { $set: { 'children.0': null } });
+      await Test.updateOne({ _id: doc._id, 'children.name': 'b' }, { $set: { 'children.$': null } });
+      await Test.updateOne({ _id: doc._id }, { $push: { children: { $each: [null] } } });
+      let { children } = await Test.findById(doc._id).lean().orFail();
+      assert.deepStrictEqual(children, [null, null, null]);
+
+      await Test.updateOne({ _id: doc._id }, { $set: { children: [null, { name: 'c' }] } });
+      ({ children } = await Test.findById(doc._id).lean().orFail());
+      assert.strictEqual(children[0], null);
+      assert.ok(children[1].updatedAt instanceof Date);
+    });
+  });
 });
 
 async function delay(ms) {

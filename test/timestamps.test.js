@@ -1220,6 +1220,13 @@ describe('timestamps', function() {
       assert.ok(children[1].updatedAt instanceof Date);
     });
 
+    it('throws a CastError if the new element is a primitive', async function() {
+      await assert.rejects(
+        Test.updateOne({ _id: doc._id, 'children.name': 'b' }, { $set: { 'children.$': 'str' } }),
+        { name: 'CastError' }
+      );
+    });
+
     it('allows null elements', async function() {
       await Test.updateOne({ _id: doc._id }, { $set: { 'children.0': null } });
       await Test.updateOne({ _id: doc._id, 'children.name': 'b' }, { $set: { 'children.$': null } });

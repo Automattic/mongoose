@@ -1610,6 +1610,14 @@ describe('aggregate: ', function() {
     }, /Aggregate `near\(\)` argument has invalid coordinates, got ""/);
   });
 
+  it('throws error if calling near() with falsy non-number coordinates', function() {
+    const aggregate = new Aggregate();
+    const expected = /Aggregate `near\(\)` argument has invalid coordinates/;
+    assert.throws(() => aggregate.near({ near: { type: 'Point', coordinates: [undefined, 1] } }), expected);
+    assert.throws(() => aggregate.near({ near: { type: 'Point', coordinates: [1, null] } }), expected);
+    assert.throws(() => aggregate.near({ near: ['', 1] }), expected);
+  });
+
   it('cursor() errors out if schema pre aggregate hook throws an error (gh-15279)', async function() {
     const schema = new Schema({ name: String });
 

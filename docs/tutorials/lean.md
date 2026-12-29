@@ -278,4 +278,9 @@ person = await Person.findOne({ name: 'Benjamin Sisko' }).
   setOptions({ useBigInt64: true }).
   lean();
 typeof person.age; // 'bigint'
+
+// JSON.stringify() throws a TypeError for BigInt values by default.
+// Convert the field to a string to preserve its exact value in JSON.
+const json = JSON.stringify({ ...person, age: person.age.toString() });
+JSON.parse(json).age; // '37'
 ```

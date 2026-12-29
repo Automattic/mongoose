@@ -885,6 +885,41 @@ describe('timestamps', function() {
     assert.ok(church.events[0].users[1].createdAt);
   });
 
+  it('sets timestamps when using $push/$addToSet with array filters on deeply nested arrays (gh-8809)', async function() {
+    const sceneSchema = new Schema({ narration: String }, { timestamps: true });
+    const pointSchema = new Schema({ scenes: [sceneSchema] }, { timestamps: true });
+    const lessonSchema = new Schema({ points: [pointSchema] }, { timestamps: true });
+    const moduleSchema = new Schema({ lessons: [lessonSchema] });
+    const courseSchema = new Schema({ modules: [moduleSchema] }, { timestamps: true });
+
+    const Course = db.model('Test', courseSchema);
+
+    const course = await Course.create({
+      modules: [{ lessons: [{ points: [{ scenes: [] }] }] }]
+    });
+    const pointId = course.modules[0].lessons[0].points[0]._id;
+
+    const afterPush = await Course.findOneAndUpdate(
+      { _id: course._id },
+      { $push: { 'modules.$[].lessons.$[].points.$[point].scenes': { $each: [{ narration: 'intro' }] } } },
+      { arrayFilters: [{ 'point._id': pointId }], new: true }
+    );
+    const scene = afterPush.modules[0].lessons[0].points[0].scenes[0];
+    assert.equal(scene.narration, 'intro');
+    assert.ok(scene.createdAt);
+    assert.ok(scene.updatedAt);
+
+    const lessonId = course.modules[0].lessons[0]._id;
+    const afterAddToSet = await Course.findOneAndUpdate(
+      { _id: course._id },
+      { $addToSet: { 'modules.$[].lessons.$[lesson].points': { scenes: [] } } },
+      { arrayFilters: [{ 'lesson._id': lessonId }], new: true }
+    );
+    const point = afterAddToSet.modules[0].lessons[0].points[1];
+    assert.ok(point.createdAt);
+    assert.ok(point.updatedAt);
+  });
+
   it('sets createdAt when creating new single nested subdoc (gh-11603)', async function() {
     const childSchema = new mongoose.Schema(
       { name: String },
@@ -1041,6 +1076,98 @@ describe('timestamps', function() {
     // now we need to make sure that the solution didn't prevent the updateCounter addition
     const check = await Test.findOne();
     assert(check.toString().includes('updateCounter: 1'));
+  });
+
+  it('clone() keeps $timestamps set by a child schema with timestamps (gh-16650)', async function() {
+    const childSchema = new Schema({ name: String }, { timestamps: true });
+    const parentSchema = new Schema({ child: childSchema });
+
+    assert.deepStrictEqual(parentSchema.clone().$timestamps, parentSchema.$timestamps);
+
+    // Embedded discriminators clone the schema, so saving used to throw in timestampsPreSave
+    const baseSchema = new Schema({ kind: String }, { discriminatorKey: 'kind' });
+    const testSchema = new Schema({ items: [baseSchema] });
+    testSchema.path('items').discriminator('WithChild', new Schema({ child: childSchema }));
+    const Test = db.model('Test', testSchema);
+
+    const doc = await Test.create({ items: [{ kind: 'WithChild', child: { name: 'foo' } }] });
+    assert.ok(doc.items[0].child.createdAt);
+  });
+
+  describe('`timestamps: false` query option with subdocuments', function() {
+    let Test;
+    let doc;
+    const start = new Date('2020-01-01');
+
+    beforeEach(async function() {
+      const childSchema = new Schema({ count: Number }, { timestamps: true });
+      const schema = new Schema({ name: String, child: childSchema, children: [childSchema] }, { timestamps: true });
+      Test = db.model('Test', schema);
+
+      const child = { count: 1, createdAt: start, updatedAt: start };
+      doc = await Test.create({ name: 'test', child, children: [child] });
+    });
+
+    it('does not set updatedAt on the subdocuments that the update modifies', async function() {
+      await Test.updateOne(
+        { _id: doc._id },
+        { $set: { name: 'changed', 'child.count': 2, 'children.0.count': 2 } },
+        { timestamps: false }
+      );
+      let res = await Test.findById(doc._id).orFail();
+      assert.equal(res.child.count, 2);
+      assert.equal(res.children[0].count, 2);
+      assert.equal(res.updatedAt.valueOf(), doc.updatedAt.valueOf());
+      assert.equal(res.child.updatedAt.valueOf(), start.valueOf());
+      assert.equal(res.children[0].updatedAt.valueOf(), start.valueOf());
+
+      res = await Test.findOneAndUpdate(
+        { _id: doc._id },
+        { 'child.count': 3 },
+        { timestamps: false, returnDocument: 'after' }
+      ).orFail();
+      assert.equal(res.child.count, 3);
+      assert.equal(res.child.updatedAt.valueOf(), start.valueOf());
+
+      await Test.updateMany({}, { $set: { 'children.$[].count': 4 } }, { timestamps: false });
+      res = await Test.findById(doc._id).orFail();
+      assert.equal(res.children[0].count, 4);
+      assert.equal(res.children[0].updatedAt.valueOf(), start.valueOf());
+    });
+
+    it('allows overwriting the timestamps of subdocuments', async function() {
+      const date = new Date('2021-06-01');
+      await Test.updateOne(
+        { _id: doc._id },
+        { $set: { 'child.updatedAt': date, 'children.0.updatedAt': date } },
+        { timestamps: false }
+      );
+      const res = await Test.findById(doc._id).orFail();
+      assert.equal(res.child.updatedAt.valueOf(), date.valueOf());
+      assert.equal(res.children[0].updatedAt.valueOf(), date.valueOf());
+    });
+
+    it('does not set timestamps on new subdocuments', async function() {
+      await Test.updateOne(
+        { _id: doc._id },
+        { $set: { child: { count: 5 } }, $push: { children: { count: 5 } } },
+        { timestamps: false }
+      );
+      const res = await Test.findById(doc._id).orFail();
+      assert.equal(res.child.count, 5);
+      assert.strictEqual(res.child.updatedAt, undefined);
+      assert.strictEqual(res.child.createdAt, undefined);
+      assert.equal(res.children[1].count, 5);
+      assert.strictEqual(res.children[1].updatedAt, undefined);
+      assert.strictEqual(res.children[1].createdAt, undefined);
+    });
+
+    it('still sets timestamps on subdocuments without the option', async function() {
+      await Test.updateOne({ _id: doc._id }, { $set: { 'child.count': 2 }, $push: { children: { count: 5 } } });
+      const res = await Test.findById(doc._id).orFail();
+      assert.ok(res.child.updatedAt > start);
+      assert.ok(res.children[1].createdAt > start);
+    });
   });
 });
 

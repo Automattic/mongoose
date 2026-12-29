@@ -634,6 +634,86 @@ describe('model: updateOne:', function() {
     assert.strictEqual(0, doc.arr.length);
   });
 
+  describe('update validators on the values of a map', function() {
+    const validate = (Model, update, options) => {
+      return Model.updateOne({}, update, { runValidators: true, ...options }).then(() => null, err => err);
+    };
+
+    it('runs the validators of the values when setting a whole map', async function() {
+      const Test = db.model('Test', new Schema({
+        scores: { type: Map, of: { type: Number, min: 0 } },
+        labels: { type: Map, of: { type: String, enum: ['a', 'b'], required: true } },
+        nested: { scores: { type: Map, of: { type: Number, min: 0 } } }
+      }));
+
+      let err = await validate(Test, { $set: { scores: { math: -1, art: 5 } } });
+      assert.ok(err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['scores.math']);
+      assert.equal(err.errors['scores.math'].kind, 'min');
+
+      err = await validate(Test, { scores: new Map([['math', -1]]) });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['scores.math']);
+
+      err = await validate(Test, { $set: { labels: { x: 'zzz', y: null, z: 'a' } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}).sort(), ['labels.x', 'labels.y']);
+      assert.equal(err.errors['labels.x'].kind, 'enum');
+      assert.equal(err.errors['labels.y'].kind, 'required');
+
+      err = await validate(Test, { $set: { 'nested.scores': { math: -1 } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['nested.scores.math']);
+
+      err = await validate(Test, { $setOnInsert: { scores: { math: -1 } } }, { upsert: true });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['scores.math']);
+
+      err = await Test.findOneAndUpdate({}, { scores: { math: -1 } }, { runValidators: true }).then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['scores.math']);
+
+      assert.ifError(await validate(Test, { $set: { scores: { math: 1 }, labels: { x: 'a' } } }));
+      assert.ifError(await validate(Test, { $set: { scores: {} } }));
+      assert.ifError(await validate(Test, { $unset: { scores: 1 } }));
+    });
+
+    it('runs the validators of maps of subdocuments and of arrays', async function() {
+      const Test = db.model('Test', new Schema({
+        people: { type: Map, of: new Schema({ age: { type: Number, min: 0 } }, { _id: false }) },
+        lists: { type: Map, of: [{ type: Number, min: 0 }] }
+      }));
+
+      let err = await validate(Test, { $set: { people: { ann: { age: -1 }, bob: { age: 1 } } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['people.ann.age']);
+
+      err = await validate(Test, { $set: { lists: { a: [1, -2] } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['lists.a.1']);
+    });
+
+    it('runs the validators of a map set underneath a subdocument once', async function() {
+      let calls = 0;
+      const childSchema = new Schema({
+        scores: { type: Map, of: { type: Number, validate: v => { ++calls; return v >= 0; } } }
+      }, { _id: false });
+      const Test = db.model('Test', new Schema({ child: childSchema }));
+
+      let err = await validate(Test, { $set: { 'child.scores': { math: -1 } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['child.scores.math']);
+      assert.equal(calls, 1);
+
+      calls = 0;
+      err = await validate(Test, { $set: { child: { scores: { math: -1 } } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['child.scores.math']);
+      assert.equal(calls, 1);
+    });
+
+    it('still runs the validators of the map itself', async function() {
+      const Test = db.model('Test', new Schema({
+        scores: { type: Map, of: Number, validate: { validator: v => v.size < 2, message: 'too many' } }
+      }));
+
+      const err = await validate(Test, { $set: { scores: { a: 1, b: 2 } } });
+      assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['scores']);
+      assert.equal(err.errors['scores'].message, 'too many');
+    });
+  });
+
   describe('defaults and validators (gh-860)', function() {
     it('applies defaults on upsert', async function() {
       const s = new Schema({ topping: { type: String, default: 'bacon' }, base: String });
@@ -674,6 +754,98 @@ describe('model: updateOne:', function() {
 
       const doc = await Test.findOne({ name: 'foo' });
       assert.equal(doc.slug, 'foo');
+    });
+
+    it('setDefaultsOnInsert does not overwrite equality filter values under $eq, $in, $and, $or, or $_internalSchemaXor', async function() {
+      const schema = new Schema({
+        inventory: {
+          sku: { type: String, default: 'unknown' },
+          available: { type: Number, default: 0 }
+        },
+        status: { type: String, default: 'draft' },
+        category: { type: String, default: 'misc' },
+        brand: { type: String, default: 'generic' }
+      });
+      const Test = db.model('Test', schema);
+
+      await Test.updateOne(
+        {
+          $and: [{ 'inventory.sku': { $eq: 'ABC' } }, { status: { $in: ['active'] } }],
+          $or: [{ category: 'toys' }],
+          $_internalSchemaXor: [{ brand: 'acme' }]
+        },
+        {},
+        { upsert: true }
+      );
+
+      const doc = await Test.findOne().lean();
+      assert.deepStrictEqual(doc.inventory, { sku: 'ABC', available: 0 });
+      assert.strictEqual(doc.status, 'active');
+      assert.strictEqual(doc.category, 'toys');
+      assert.strictEqual(doc.brand, 'acme');
+    });
+
+    it('setDefaultsOnInsert does not overwrite filter values under single-element $all', async function() {
+      const schema = new Schema({
+        name: String,
+        status: { type: String, default: 'draft' },
+        tags: [String]
+      });
+      const Test = db.model('Test', schema);
+
+      await Test.updateOne(
+        { status: { $all: ['published'] }, tags: { $all: ['a'] } },
+        { $set: { name: 'x' } },
+        { upsert: true }
+      );
+
+      const doc = await Test.findOne({ name: 'x' }).lean();
+      assert.strictEqual(doc.status, 'published');
+      assert.strictEqual(doc.tags, 'a');
+    });
+
+    it('setDefaultsOnInsert does not overwrite subdocument, map, or DBRef-like filter values', async function() {
+      const schema = new Schema({
+        name: String,
+        address: { type: new Schema({ city: String }, { _id: false }), default: () => ({ city: 'default' }) },
+        labels: { type: Map, of: String, default: () => ({ key: 'default' }) },
+        link: { type: Schema.Types.Mixed, default: 'default' }
+      });
+      const Test = db.model('Test', schema);
+
+      await Test.updateOne(
+        { address: { city: 'test' }, labels: { key: 'test' }, link: { $ref: 'users', $id: 1 } },
+        { $set: { name: 'x' } },
+        { upsert: true }
+      );
+
+      const doc = await Test.collection.findOne({ name: 'x' });
+      assert.deepStrictEqual(doc.address, { city: 'test' });
+      assert.deepStrictEqual(doc.labels, { key: 'test' });
+      assert.deepStrictEqual(doc.link, new mongoose.mongo.DBRef('users', 1));
+    });
+
+    it('setDefaultsOnInsert skips defaults for $rename target paths', async function() {
+      const schema = new Schema({
+        name: String,
+        status: { type: String, default: 'draft' },
+        nested: {
+          a: { type: String, default: 'nested default' },
+          b: String
+        }
+      });
+      const Test = db.model('Test', schema);
+
+      await Test.updateOne({ name: 'x' }, { $rename: { name: 'status' } }, { upsert: true });
+      let doc = await Test.findOne({ status: 'x' }).lean();
+      assert.ok(doc);
+      assert.strictEqual(doc.name, undefined);
+
+      await Test.updateOne({ 'nested.b': 'y' }, { $rename: { 'nested.b': 'nested.a' } }, { upsert: true });
+      doc = await Test.findOne({ 'nested.a': 'y' }).lean();
+      assert.ok(doc);
+      assert.strictEqual(doc.nested.b, undefined);
+      assert.strictEqual(doc.status, 'draft');
     });
 
     it('avoids nested paths if setting parent path (gh-4911)', function(done) {
@@ -1206,6 +1378,54 @@ describe('model: updateOne:', function() {
         name: 'test'
       });
 
+    });
+
+    it('replaceOne throws cast errors instead of removing the path (gh-16628)', async function() {
+      const schema = mongoose.Schema({ name: String, age: Number }, {
+        versionKey: false
+      });
+      const Model = db.model('Test', schema);
+
+      const m = await Model.create({ name: 'abc', age: 1 });
+      const err = await Model.replaceOne({ _id: m._id }, { name: 'test', age: 'not a number' }).
+        then(() => null, err => err);
+      assert.ok(err);
+      assert.equal(err.name, 'ValidationError');
+      assert.equal(err.errors['age'].name, 'CastError');
+
+      const doc = await Model.findById(m._id).lean();
+      assert.deepStrictEqual(doc, { _id: m._id, name: 'abc', age: 1 });
+    });
+
+    it('replaceOne respects query-level strict option (gh-16628)', async function() {
+      const schema = mongoose.Schema({ name: String }, { versionKey: false });
+      const Model = db.model('Test', schema);
+
+      const m = await Model.create({ name: 'abc' });
+      const err = await Model.replaceOne({ _id: m._id }, { name: 'test', notInSchema: 'foo' }, { strict: 'throw' }).
+        then(() => null, err => err);
+      assert.ok(err);
+      assert.equal(err.name, 'ValidationError');
+      assert.equal(err.errors['notInSchema'].name, 'StrictModeError');
+
+      await Model.replaceOne({ _id: m._id }, { name: 'test', notInSchema: 'foo' }, { strict: false });
+      const doc = await Model.findById(m._id).lean();
+      assert.deepStrictEqual(doc, { _id: m._id, name: 'test', notInSchema: 'foo' });
+    });
+
+    it('replaceOne wraps schema-level strict errors in a ValidationError (gh-16628)', async function() {
+      const schema = mongoose.Schema({ name: String }, { versionKey: false, strict: 'throw' });
+      const Model = db.model('Test', schema);
+
+      const m = await Model.create({ name: 'abc' });
+      const err = await Model.replaceOne({ _id: m._id }, { name: 'test', notInSchema: 'foo' }).
+        then(() => null, err => err);
+      assert.ok(err);
+      assert.equal(err.name, 'ValidationError');
+      assert.equal(err.errors['notInSchema'].name, 'StrictModeError');
+
+      const doc = await Model.findById(m._id).lean();
+      assert.deepStrictEqual(doc, { _id: m._id, name: 'abc' });
     });
 
     it('mixed nested type casting (gh-3337)', async function() {
@@ -2101,6 +2321,50 @@ describe('model: updateOne:', function() {
 
     });
 
+    it('skips the array validator when $pull uses $in (gh-6960)', async function() {
+      let arrayValidatorCalls = 0;
+      const schema = new Schema({
+        tags: {
+          type: [String],
+          validate: function(tags) {
+            ++arrayValidatorCalls;
+            return Array.isArray(tags) && tags.length > 0;
+          }
+        }
+      });
+      const Model = db.model('Test', schema);
+      const doc = await Model.create({ tags: ['red', 'blue', 'green'] });
+      arrayValidatorCalls = 0;
+
+      await Model.updateOne({ _id: doc._id }, {
+        $pull: { tags: { $in: ['red', 'blue'] } }
+      }, { runValidators: true });
+
+      assert.strictEqual(arrayValidatorCalls, 0);
+      const updated = await Model.findById(doc._id).lean();
+      assert.deepStrictEqual(updated.tags, ['green']);
+    });
+
+    it('reports the path of an invalid $in value of $pull', async function() {
+      const schema = new Schema({
+        comments: [{ author: { type: String, enum: ['alice', 'bob'] } }]
+      });
+      const Model = db.model('Test', schema);
+      const doc = await Model.create({ comments: [{ author: 'alice' }] });
+
+      const cases = [['zed'], ['alice', 'zed'], ['alice', 'bob', 'zed']];
+      for (const authors of cases) {
+        const err = await Model.updateOne({ _id: doc._id }, {
+          $pull: { comments: { author: { $in: authors } } }
+        }, { runValidators: true }).then(() => null, err => err);
+
+        const path = 'comments.author.$in.' + (authors.length - 1);
+        assert.ok(err);
+        assert.deepStrictEqual(Object.keys(err.errors), [path]);
+        assert.strictEqual(err.errors[path].path, path);
+      }
+    });
+
     it('$pull with updateValidators and required array (gh-6341)', function() {
       const RecordingSchema = new Schema({ name: String });
 
@@ -2669,6 +2933,53 @@ describe('model: updateOne: ', function() {
     assert.equal(docs[1].arr.length, 1);
   });
 
+  describe('$pull with paths that are not in the schema and `strictQuery`', function() {
+    it('does not remove elements that do not match when `strictQuery` is true', async function() {
+      const itemSchema = new Schema({ sku: String, qty: Number }, { _id: false, strictQuery: true });
+      const Model = db.model('Test', new Schema({ items: [itemSchema] }));
+      await Model.create({ items: [{ sku: 'a', qty: 1 }, { sku: 'b', qty: 2 }] });
+
+      for (const condition of [
+        { notInSchema: 'a' },
+        { sku: 'a', notInSchema: 'a' },
+        { 'notInSchema.nested': 'a' },
+        { $or: [{ notInSchema: 'a' }] }
+      ]) {
+        await Model.updateOne({}, { $pull: { items: condition } });
+        const doc = await Model.findOne().lean().orFail();
+        assert.deepStrictEqual(doc.items, [{ sku: 'a', qty: 1 }, { sku: 'b', qty: 2 }]);
+      }
+    });
+
+    it('pulls by a path that is only in an embedded discriminator when `strictQuery` is true', async function() {
+      const eventSchema = new Schema({ at: Number }, { _id: false, discriminatorKey: 'kind', strictQuery: true });
+      const schema = new Schema({ events: [eventSchema] });
+      schema.path('events').discriminator('Click', new Schema({ element: String }, { _id: false }));
+      const Model = db.model('Test', schema);
+      await Model.create({
+        events: [{ kind: 'Click', at: 1, element: 'x' }, { kind: 'Click', at: 2, element: 'y' }]
+      });
+
+      const doc = await Model.findOneAndUpdate(
+        {},
+        { $pull: { events: { element: 'x' } } },
+        { returnDocument: 'after' }
+      ).lean().orFail();
+      assert.deepStrictEqual(doc.events, [{ kind: 'Click', at: 2, element: 'y' }]);
+    });
+
+    it('still throws when `strictQuery` is "throw"', async function() {
+      const itemSchema = new Schema({ sku: String }, { _id: false, strictQuery: 'throw' });
+      const Model = db.model('Test', new Schema({ items: [itemSchema], other: [new Schema({ name: String })] }));
+
+      // `other` doesn't use 'throw', so this also checks that each path uses its own schema's `strictQuery`
+      await assert.rejects(
+        Model.updateOne({}, { $pull: { items: { notInSchema: 'a' }, other: { notInSchema: 'a' } } }),
+        { name: 'StrictModeError' }
+      );
+    });
+  });
+
   it('update embedded discriminator path if key in $elemMatch (gh-8063)', async function() {
     const slideSchema = new Schema({
       type: { type: String },
@@ -2699,6 +3010,37 @@ describe('model: updateOne: ', function() {
     assert.equal(updatedDoc.slides[0].type, 'typeA');
     assert.equal(updatedDoc.slides[0].a, 'newValue1');
     assert.equal(updatedDoc.slides[0].commonField, 'newValue2');
+  });
+
+  it('update embedded discriminator path if key in filter uses $eq or $in', async function() {
+    const eventSchema = new Schema({ message: String }, { discriminatorKey: 'kind', _id: false });
+    const schema = new Schema({ events: [eventSchema] });
+    schema.path('events').discriminator('Clicked', new Schema({ element: String }, { _id: false }));
+    schema.path('events').discriminator('Purchased', new Schema({ quantity: Number }, { _id: false }));
+    const MyModel = db.model('Test', schema);
+
+    const filters = [
+      [{ 'events.kind': { $eq: 'Purchased' } }, { 'events.quantity': '3' }],
+      [{ 'events.kind': { $in: ['Purchased'] } }, { 'events.quantity': '3' }],
+      [
+        { events: { $elemMatch: { kind: { $eq: 'Purchased' } } } },
+        { events: { $elemMatch: { kind: { $eq: 'Purchased' }, quantity: '3' } } }
+      ]
+    ];
+    for (const [filter, findFilter] of filters) {
+      const doc = await MyModel.create({
+        events: [{ kind: 'Clicked', element: 'button' }, { kind: 'Purchased', quantity: 1 }]
+      });
+
+      const res = await MyModel.updateOne({ _id: doc._id, ...filter }, { $inc: { 'events.$.quantity': '2' } });
+      assert.strictEqual(res.modifiedCount, 1);
+
+      const updatedDoc = await MyModel.findById(doc._id).lean();
+      assert.strictEqual(updatedDoc.events[1].quantity, 3);
+
+      const found = await MyModel.find({ _id: doc._id, ...filter, ...findFilter });
+      assert.strictEqual(found.length, 1);
+    }
   });
 
   it('moves $set of immutable properties to $setOnInsert (gh-8467) (gh-9537)', async function() {
@@ -2746,6 +3088,83 @@ describe('model: updateOne: ', function() {
   });
 
   describe('bulkWrite overwriteImmutable option (gh-15781)', function() {
+    describe('matched upserts', function() {
+      it('overwrites immutable fields when overwriteImmutable is enabled', async function() {
+        // Arrange
+        const { User } = createTestContext();
+        const originalCreatedAt = new Date('2020-01-01');
+        const user = await User.create({ name: 'John', ssn: '123-45-6789', createdAt: originalCreatedAt });
+        const createdAt = new Date('2021-01-01');
+
+        // Act
+        const result = await User.bulkWrite([{
+          updateOne: {
+            filter: { _id: user._id },
+            update: { name: 'Updated John', ssn: '999-99-9999', createdAt },
+            upsert: true,
+            overwriteImmutable: true
+          }
+        }]);
+
+        // Assert
+        assert.strictEqual(result.matchedCount, 1);
+        assert.strictEqual(result.upsertedCount, 0);
+        const stored = await User.findById(user._id).lean();
+        assert.strictEqual(stored.name, 'Updated John');
+        assert.strictEqual(stored.ssn, '999-99-9999');
+        assert.strictEqual(stored.createdAt.valueOf(), createdAt.valueOf());
+      });
+
+      it('preserves immutable fields when overwriteImmutable is omitted', async function() {
+        // Arrange
+        const { User } = createTestContext();
+        const createdAt = new Date('2020-01-01');
+        const user = await User.create({ name: 'John', ssn: '123-45-6789', createdAt });
+
+        // Act
+        await User.bulkWrite([{
+          updateOne: {
+            filter: { _id: user._id },
+            update: { $set: { name: 'Updated John', ssn: '999-99-9999', createdAt: new Date('2021-01-01') } },
+            upsert: true
+          }
+        }]);
+
+        // Assert
+        const stored = await User.findById(user._id).lean();
+        assert.strictEqual(stored.name, 'Updated John');
+        assert.strictEqual(stored.ssn, '123-45-6789');
+        assert.strictEqual(stored.createdAt.valueOf(), createdAt.valueOf());
+      });
+    });
+
+    it('preserves a nested createdAt supplied through a parent object', async function() {
+      // Arrange
+      const { User } = createTestContext({
+        timestamps: { createdAt: 'meta.createdAt', updatedAt: 'meta.updatedAt' }
+      });
+      const originalDate = new Date('2020-01-01');
+      const { insertedId } = await User.collection.insertOne({
+        name: 'Alice',
+        meta: { createdAt: originalDate, updatedAt: originalDate }
+      });
+      const createdAt = new Date('2021-01-01');
+
+      // Act
+      await User.bulkWrite([{
+        updateOne: {
+          filter: { _id: insertedId },
+          update: { $set: { meta: { createdAt } } },
+          overwriteImmutable: true
+        }
+      }]);
+
+      // Assert
+      const stored = await User.findById(insertedId).lean();
+      assert.strictEqual(stored.meta.createdAt.valueOf(), createdAt.valueOf());
+      assert.ok(stored.meta.updatedAt > originalDate);
+    });
+
     it('updateOne can update immutable field with overwriteImmutable: true', async function() {
       // Arrange
       const { User } = createTestContext();
@@ -2949,11 +3368,11 @@ describe('model: updateOne: ', function() {
       });
     }
 
-    function createTestContext() {
+    function createTestContext({ timestamps = true } = {}) {
       const userSchema = new Schema({
         name: String,
         ssn: { type: String, immutable: true }
-      }, { timestamps: true });
+      }, { timestamps });
       const User = db.model('User', userSchema);
       return { User };
     }
@@ -3155,6 +3574,28 @@ describe('model: updateOne: ', function() {
 
     assert.ok(err);
     assert.ok(err.errors['nested.arr.0.name']);
+    assert.ok(!err.errors['nested']);
+  });
+
+  it('update validators report errors underneath single nested subdocs with storeSubdocValidationError: false', async function() {
+    const opts = { storeSubdocValidationError: false };
+    const Model = db.model('Test', Schema({
+      nested: Schema({
+        name: { type: String, enum: ['a', 'b'] },
+        sub: Schema({ kind: { type: String, enum: ['a', 'b'] } })
+      }, opts)
+    }));
+
+    const err = await Model.updateOne(
+      {},
+      { $set: { nested: { name: 'invalid', sub: { kind: 'invalid' } } } },
+      { runValidators: true }
+    ).catch(err => err);
+
+    assert.ok(err);
+    assert.equal(err.name, 'ValidationError');
+    assert.ok(err.errors['nested.name']);
+    assert.ok(err.errors['nested.sub.kind']);
     assert.ok(!err.errors['nested']);
   });
 
@@ -3449,6 +3890,28 @@ describe('model: updateOne: ', function() {
     assert.equal(r2.testArray[0].field2, field2update);
   });
 
+  it('casts array filters that come after a path not in the schema with strictQuery: false', async function() {
+    const schema = new Schema({
+      items: [{ name: String, owner: 'ObjectId' }]
+    }, { strictQuery: false });
+    const Test = db.model('Test', schema);
+
+    const owner = new mongoose.Types.ObjectId();
+    const { _id } = await Test.create({
+      items: [{ name: 'a', owner: new mongoose.Types.ObjectId() }, { name: 'b', owner }]
+    });
+    await Test.collection.updateOne({ _id }, { $set: { 'items.0.legacy': true } });
+
+    await Test.updateOne(
+      { _id },
+      { $set: { 'items.$[legacy].name': 'legacy', 'items.$[owned].name': 'owned' } },
+      { arrayFilters: [{ 'legacy.legacy': true }, { 'owned.owner': owner.toHexString() }] }
+    );
+
+    const doc = await Test.findById(_id).lean();
+    assert.deepStrictEqual(doc.items.map(item => item.name), ['legacy', 'owned']);
+  });
+
   it('only calls validators under single nested subdocs once (gh-15436)', async function() {
     let validateDetailsCalls = 0;
     let validateNameCalls = 0;
@@ -3493,6 +3956,85 @@ describe('model: updateOne: ', function() {
     // Assert that each validator was only called once
     assert.equal(validateDetailsCalls, 1);
     assert.equal(validateNameCalls, 1);
+  });
+
+  it('only calls validators under document array subdocs once', async function() {
+    let validateListCalls = 0;
+    let validateItemCalls = 0;
+    let validateTagCalls = 0;
+
+    const tagSchema = new Schema({
+      name: {
+        type: String,
+        validate: function() {
+          validateTagCalls++;
+          return true;
+        }
+      }
+    });
+    const itemSchema = new Schema({
+      name: {
+        type: String,
+        validate: function() {
+          validateItemCalls++;
+          return true;
+        }
+      },
+      tags: [tagSchema]
+    });
+    const listSchema = new Schema({
+      name: {
+        type: String,
+        validate: function() {
+          validateListCalls++;
+          return true;
+        }
+      },
+      items: [itemSchema]
+    });
+    const Test = db.model('Test', new Schema({
+      lists: [listSchema],
+      nested: new Schema({ items: [itemSchema] })
+    }));
+
+    await Test.updateOne(
+      { _id: new mongoose.Types.ObjectId() },
+      {
+        $set: {
+          'lists.0': { name: 'list', items: [{ name: 'item', tags: [{ name: 'tag' }] }] },
+          nested: { items: [{ name: 'item', tags: [{ name: 'tag' }] }] }
+        }
+      },
+      { runValidators: true }
+    );
+
+    // One list, two items (one under `lists.0`, one under `nested`) and two tags
+    assert.equal(validateListCalls, 1);
+    assert.equal(validateItemCalls, 2);
+    assert.equal(validateTagCalls, 2);
+  });
+
+  it('update validators report the same errors as doc.validate() when a single nested validator fails', async function() {
+    const Test = db.model('Test', new Schema({
+      nested: {
+        type: new Schema({ items: [{ name: { type: String, enum: ['a', 'b'] } }] }),
+        validate: () => false
+      }
+    }));
+
+    const err = await Test.updateOne(
+      {},
+      { $set: { nested: { items: [{ name: 'invalid' }] } } },
+      { runValidators: true }
+    ).then(() => null, err => err);
+    const docErr = await new Test({ nested: { items: [{ name: 'invalid' }] } }).validate().then(() => null, err => err);
+
+    assert.ok(err);
+    assert.equal(err.name, 'ValidationError');
+    // `nested` failing stops validation before the subdoc validates its own paths,
+    // so `nested.items.0.name` is not reported, same as with `doc.validate()`
+    assert.deepStrictEqual(Object.keys(err.errors), ['nested']);
+    assert.deepStrictEqual(Object.keys(err.errors), Object.keys(docErr.errors));
   });
 
   it('applies allowNull validators with updateOne and runValidators', async function() {

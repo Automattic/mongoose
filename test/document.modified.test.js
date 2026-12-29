@@ -180,6 +180,16 @@ describe('document modified', function() {
       assert.equal(post.isModified('title slug'), true);
     });
 
+    it('does not report a path as modified when only a path that is a prefix of its name changed', function() {
+      const Test = db.model('Test', new Schema({ name: String, nameNormalized: String }));
+      const doc = new Test();
+      doc.init({ name: 'foo', nameNormalized: 'foo' });
+
+      doc.set('name', 'bar');
+      assert.equal(doc.isModified('name'), true);
+      assert.equal(doc.isModified('nameNormalized'), false);
+    });
+
 
     describe('on DocumentArray', function() {
       it('work', function() {
@@ -537,6 +547,46 @@ describe('document modified', function() {
       await p.save();
 
       assert.equal(p.child[0].grandChild[0].name, 'Jason');
+    });
+
+    it('handles deeply nested recursive paths without exponential work (gh-16827)', function() {
+      const nodeSchema = new Schema({ name: String });
+      nodeSchema.add({ children: [nodeSchema] });
+
+      const Tree = db.model('TestRecursiveModified', new Schema({ children: [nodeSchema] }));
+
+      const build = depth => depth === 0 ? [] : [{ name: 'level ' + depth, children: build(depth - 1) }];
+      const depth = 22;
+      const doc = Tree.hydrate({ _id: new DocumentObjectId(), children: build(depth) });
+      const path = Array(depth).fill('children.0').join('.') + '.children';
+
+      const start = Date.now();
+      doc.set(path, [{ name: 'changed' }]);
+      assert.ok(doc.isDirectModified(path));
+      assert.ok(!doc.isDirectModified('children'));
+      assert.ok(!doc.isDirectModified(Array(depth + 4).fill('children.0').join('.') + '.children'));
+      const elapsed = Date.now() - start;
+
+      // Checking a dotted path walks every prefix, and recursing into each
+      // subdocument's `isDirectModified()` made this cost 2^depth lookups: a
+      // 22 level document took ~6 seconds before this fix.
+      assert.ok(elapsed < 2000, 'took ' + elapsed + 'ms');
+    });
+
+    it('resolves aliases in nested subdocs without running virtuals (gh-16827)', function() {
+      const grandChildSchema = new Schema({ name: String });
+      const childSchema = new Schema({ g: { type: grandChildSchema, alias: 'grand' } });
+      childSchema.virtual('virtGrand').get(() => {
+        throw new Error('virtual should not run');
+      });
+      const Parent = db.model('Test', new Schema({ child: { type: childSchema, alias: 'kid' } }));
+
+      const doc = Parent.hydrate({ _id: new DocumentObjectId(), child: { g: { name: 'a' } } });
+      doc.child.g.name = 'b';
+
+      assert.ok(doc.isDirectModified('child.grand.name'));
+      assert.ok(doc.isDirectModified('kid.grand.name'));
+      assert.ok(!doc.isDirectModified('child.virtGrand.name'));
     });
 
     it('should reset the modified state after calling unmarkModified', async function() {

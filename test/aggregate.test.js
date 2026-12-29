@@ -7,6 +7,7 @@
 const start = require('./common');
 
 const assert = require('assert');
+const { once } = require('events');
 const stream = require('stream');
 
 const Aggregate = require('../lib/aggregate');
@@ -167,6 +168,15 @@ describe('aggregate: ', function() {
       assert.deepEqual(aggregate._pipeline, [{ $project: { a: 1, b: 1, c: 0 } }, { $project: { b: 1 } }]);
     });
 
+    it('ignores own `__proto__` keys', function() {
+      const aggregate = new Aggregate();
+
+      aggregate.project(JSON.parse('{"__proto__":{"name":0},"age":1}'));
+
+      assert.deepStrictEqual(aggregate._pipeline, [{ $project: { age: 1 } }]);
+      assert.strictEqual(Object.getPrototypeOf(aggregate._pipeline[0].$project), Object.prototype);
+    });
+
     it('("a","b","c")', function() {
       assert.throws(function() {
         const aggregate = new Aggregate();
@@ -256,6 +266,13 @@ describe('aggregate: ', function() {
 
       aggregate.sort({ b: 'desc' });
       assert.deepEqual(aggregate._pipeline, [{ $sort: { a: 1, b: 1, c: -1 } }, { $sort: { b: -1 } }]);
+    });
+
+    it('(object with null prototype)', function() {
+      const aggregate = new Aggregate();
+
+      aggregate.sort(Object.assign(Object.create(null), { a: 1, b: 'desc' }));
+      assert.deepEqual(aggregate._pipeline, [{ $sort: { a: 1, b: -1 } }]);
     });
 
     it('(string)', function() {
@@ -423,6 +440,16 @@ describe('aggregate: ', function() {
       assert.equal(aggregate.model(model), model);
       assert.equal(aggregate._model, model);
       assert.equal(aggregate.model(), model);
+    });
+  });
+
+  describe('option()', function() {
+    it('ignores `__proto__` in options', function() {
+      const aggregate = new Aggregate();
+      aggregate.option(JSON.parse('{ "__proto__": { "middleware": false }, "maxTimeMS": 1000 }'));
+      assert.strictEqual(Object.getPrototypeOf(aggregate.options), Object.prototype);
+      assert.strictEqual(aggregate.options.middleware, undefined);
+      assert.strictEqual(aggregate.options.maxTimeMS, 1000);
     });
   });
 
@@ -1276,6 +1303,49 @@ describe('aggregate: ', function() {
       pipe(otherStream);
     const streamValue = await waitForStream;
     assert.ok(streamValue.includes('"name":"Apple"'), streamValue);
+  });
+
+  it('cursor reports errors thrown by transform and map()', async function() {
+    const Test = db.model('Test', new Schema({ name: String }));
+    await Test.create({ name: 'Apple' });
+    const transform = () => { throw new Error('transform failed'); };
+    const aggregate = () => Test.aggregate([{ $match: { name: 'Apple' } }]);
+
+    await assert.rejects(aggregate().cursor({ transform }).next(), /transform failed/);
+    await assert.rejects(aggregate().cursor().map(transform).next(), /transform failed/);
+    await assert.rejects(aggregate().cursor().map(transform).eachAsync(() => {}), /transform failed/);
+
+    const cursor = aggregate().cursor().map(transform);
+    cursor.resume();
+    const [err] = await once(cursor, 'error');
+    assert.strictEqual(err.message, 'transform failed');
+  });
+
+  it('closes the MongoDB driver cursor on `break` in a for/await/of loop', async function() {
+    const Test = db.model('Test', new Schema({ name: String }));
+    await Test.deleteMany({});
+    await Test.create([{ name: 'a' }, { name: 'b' }, { name: 'c' }, { name: 'd' }]);
+
+    const cursor = Test.aggregate([{ $sort: { name: 1 } }]).cursor({ batchSize: 2 });
+    for await (const doc of cursor) {
+      assert.strictEqual(doc.name, 'a');
+      break;
+    }
+    assert.ok(cursor.cursor.killed);
+  });
+
+  it('cursor() emits the error passed to destroy() (gh-16609)', async function() {
+    const Test = db.model('Test', new Schema({ name: String }));
+    await Test.create({ name: 'test1' });
+    const cursor = Test.aggregate([{ $match: {} }]).cursor();
+    const [driverCursor] = await once(cursor, 'cursor');
+    const destroyError = new Error('consumer stopped reading');
+
+    cursor.destroy(destroyError);
+
+    const [error] = await once(cursor, 'error');
+    assert.strictEqual(error, destroyError);
+    assert.ok(driverCursor.closed);
   });
 
   describe('Mongo 3.6 options', function() {

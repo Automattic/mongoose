@@ -384,6 +384,19 @@ describe('connections:', function() {
       }, /Schema hasn't been registered/);
     });
 
+    it('does not treat Object.prototype properties as models', function() {
+      assert.throws(() => db.model('constructor'), /Schema hasn't been registered for model "constructor"/);
+      assert.throws(() => db.model('toString'), /Schema hasn't been registered for model "toString"/);
+      assert.throws(() => db.model('__proto__'), /Schema hasn't been registered for model "__proto__"/);
+      assert.throws(() => db.model('__proto__', new Schema({ name: String }), 'items'), /Model name "__proto__" is not allowed/);
+      assert.strictEqual(Object.getPrototypeOf(db.models), Object.prototype);
+
+      const Model = db.model('constructor', new Schema({ name: String }));
+
+      assert.strictEqual(db.model('constructor'), Model);
+      db.deleteModel('constructor');
+    });
+
     describe('passing collection name', function() {
       describe('when model name already exists', function() {
         it('returns a new uncached model', function() {
@@ -874,7 +887,7 @@ describe('connections:', function() {
       let doc = await Test2.findOne();
       assert.equal(doc, null);
 
-      db.removeDb(start.databases[1]);
+      assert.ok(db.removeDb(start.databases[1]) === db);
       assert.equal(db2.readyState, STATES.disconnected);
       assert.equal(db.readyState, STATES.connected);
       await assert.rejects(
@@ -1293,6 +1306,40 @@ describe('connections:', function() {
         await conn.close();
       });
 
+      it('handles read preference passed as a ReadPreference instance', async function() {
+        const { ReadPreference } = mongoose.mongo;
+        const conn = mongoose.createConnection(start.uri, { readPreference: ReadPreference.primary });
+
+        assert.strictEqual(conn.get('autoIndex'), undefined);
+        assert.strictEqual(conn.get('autoCreate'), undefined);
+
+        const conn2 = mongoose.createConnection(start.uri, { readPreference: new ReadPreference('secondaryPreferred') });
+
+        assert.strictEqual(conn2.get('autoIndex'), false);
+        assert.strictEqual(conn2.get('autoCreate'), false);
+        await conn.close();
+        await conn2.close();
+      });
+
+      it('throws if options try to set autoIndex to true with a secondary ReadPreference instance', function() {
+        const { ReadPreference } = mongoose.mongo;
+        const opts = {
+          readPreference: new ReadPreference('secondary'),
+          autoIndex: true
+        };
+        const err = new MongooseError(
+          'MongoDB prohibits index creation on connections that read from ' +
+                        'non-primary replicas.  Connections that set "readPreference" to "secondary" or ' +
+                        '"secondaryPreferred" may not opt-in to the following connection options: ' +
+                        'autoCreate, autoIndex'
+        );
+        const m = new mongoose.Mongoose();
+        return assert.rejects(
+          () => m.createConnection(start.uri, opts).asPromise(),
+          err
+        );
+      });
+
       it('throws if options try to set autoIndex to true', function() {
         const opts = {
           readPreference: 'secondary',
@@ -1412,6 +1459,24 @@ describe('connections:', function() {
         throw err;
       }
     });
+
+    it('re-runs init() on models with an alternate collection after reconnecting (gh-16796)', async function() {
+      const conn = await mongoose.createConnection(start.uri).asPromise();
+
+      conn.model('Test', new Schema({ name: { type: String, index: true } }));
+      const OtherTest = conn.model('Test', null, 'gh16796_other');
+      await OtherTest.init();
+      await conn.dropCollection('gh16796_other');
+
+      await conn.close();
+      await conn.openUri(start.uri);
+      await OtherTest.$init;
+
+      const indexes = await OtherTest.listIndexes();
+      assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'name_1']);
+      await conn.dropCollection('gh16796_other');
+      await conn.close();
+    });
   });
 
   describe('Connection#syncIndexes() (gh-10893) (gh-11039)', () => {
@@ -1467,7 +1532,7 @@ describe('connections:', function() {
       const officeSchema = new Schema({ name: String }, { autoIndex: false });
       const Office = connection.model('Office', officeSchema);
 
-      // ensure all colections exist
+      // ensure all collections exist
       // otherwise `listIndexes` randomly fails because a collection hasn't been created in the database yt.
       await Promise.all([
         Building.createCollection(),
@@ -1909,6 +1974,153 @@ describe('connections:', function() {
     assert.equal(res.mongoose.results[0], null);
     assert.ok(res.mongoose.results[1] instanceof CastError);
     assert.ok(res.mongoose.results[1].message.includes('not a number'));
+  });
+
+  it('connection bulkWrite() records unregistered model errors at their input indexes', async function() {
+    const db = await start().asPromise();
+    try {
+      const ops = [
+        { name: 'insertOne', document: {} },
+        { model: 'Unregistered', name: 'insertOne', document: {} }
+      ];
+
+      const res = await db.bulkWrite(ops, { ordered: false });
+      assert.strictEqual(res.mongoose.results.length, ops.length);
+      assert.match(res.mongoose.validationErrors[0].message, /Must specify model/);
+      assert.ok(res.mongoose.validationErrors[1] instanceof mongoose.Error.MissingSchemaError);
+      assert.strictEqual(res.mongoose.results[0], res.mongoose.validationErrors[0]);
+      assert.strictEqual(res.mongoose.results[1], res.mongoose.validationErrors[1]);
+
+      const err = await db.bulkWrite(ops, { ordered: false, throwOnValidationError: true }).then(() => null, err => err);
+      assert.ok(err);
+      assert.strictEqual(err.results.length, ops.length);
+      assert.match(err.validationErrors[0].message, /Must specify model/);
+      assert.ok(err.validationErrors[1] instanceof mongoose.Error.MissingSchemaError);
+      assert.strictEqual(err.results[0], err.validationErrors[0]);
+      assert.strictEqual(err.results[1], err.validationErrors[1]);
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('connection bulkWrite() throws validation errors when all unordered operations are invalid', async function() {
+    const db = await start().asPromise();
+
+    try {
+      const Test = db.model('Test', new Schema({ name: { type: String, required: true }, num: Number }));
+
+      await assert.rejects(
+        () => db.bulkWrite([
+          { model: Test, name: 'insertOne', document: { num: 42 } },
+          { model: Test, name: 'updateOne', filter: {}, update: { $set: { num: 'not a number' } } }
+        ], { ordered: false, throwOnValidationError: true }),
+        err => {
+          assert.equal(err.name, 'MongooseBulkWriteError');
+          assert.equal(err.operation, 'bulkWrite');
+          assert.strictEqual(err.rawResult, null);
+          assert.equal(err.validationErrors.length, 2);
+          assert.ok(err.validationErrors[0] instanceof mongoose.Error.ValidationError);
+          assert.equal(err.validationErrors[0].errors.name.kind, 'required');
+          assert.ok(err.validationErrors[1] instanceof CastError);
+          assert.equal(err.validationErrors[1].path, 'num');
+          assert.deepStrictEqual(err.results, err.validationErrors);
+          return true;
+        }
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('connection bulkWrite() casts array filters', async function() {
+    const db = start();
+
+    const version = await start.mongodVersion();
+    if (version[0] < 8) {
+      this.skip();
+      return;
+    }
+    const Test = db.model('Test', new Schema({ items: [{ qty: Number }] }));
+
+    await Test.deleteMany({});
+    const doc = await Test.create({ items: [{ qty: 1 }, { qty: 2 }] });
+    const res = await db.bulkWrite([
+      {
+        model: 'Test',
+        name: 'updateOne',
+        filter: { _id: doc._id },
+        update: { $set: { 'items.$[item].qty': 10 } },
+        arrayFilters: [{ 'item._id': doc.items[0]._id.toHexString() }]
+      },
+      {
+        model: Test,
+        name: 'updateMany',
+        filter: { _id: doc._id },
+        update: { $set: { 'items.$[item].qty': 20 } },
+        arrayFilters: [{ 'item.qty': '2' }]
+      }
+    ]);
+    assert.equal(res.modifiedCount, 2);
+    const fromDb = await Test.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.items.map(item => item.qty), [10, 20]);
+  });
+
+  it('connection bulkWrite() unordered throws write errors (gh-16601)', async function() {
+    const db = start();
+
+    const version = await start.mongodVersion();
+    if (version[0] < 8) {
+      this.skip();
+      return;
+    }
+    const Test = db.model('Test', new Schema({ _id: Number, name: String }));
+
+    await Test.deleteMany({});
+    await Test.create({ _id: 1, name: 'existing' });
+    await assert.rejects(
+      () => db.bulkWrite([
+        { model: Test, name: 'insertOne', document: { _id: 2, name: 'new' } },
+        { model: Test, name: 'insertOne', document: { _id: 1, name: 'duplicate' } }
+      ], { ordered: false }),
+      err => {
+        assert.equal(err.name, 'MongoClientBulkWriteError');
+        assert.equal(err.writeErrors.get(1).code, 11000);
+        return true;
+      }
+    );
+    assert.ok(await Test.exists({ _id: 2 }));
+  });
+
+  it('connection bulkWrite() unordered puts write errors and validation errors in error.mongoose.results (gh-16601)', async function() {
+    const db = start();
+
+    const version = await start.mongodVersion();
+    if (version[0] < 8) {
+      this.skip();
+      return;
+    }
+    const Test = db.model('Test', new Schema({ _id: Number, name: String }));
+
+    await Test.deleteMany({});
+    await Test.create({ _id: 1, name: 'existing' });
+    await assert.rejects(
+      () => db.bulkWrite([
+        { model: Test, name: 'insertOne', document: { _id: 'not a number' } },
+        { model: Test, name: 'insertOne', document: { _id: 1, name: 'duplicate' } },
+        { model: Test, name: 'insertOne', document: { _id: 3, name: 'new' } }
+      ], { ordered: false }),
+      err => {
+        assert.equal(err.name, 'MongoClientBulkWriteError');
+        assert.equal(err.mongoose.validationErrors.length, 1);
+        assert.ok(err.mongoose.validationErrors[0].message.includes('not a number'));
+        assert.equal(err.mongoose.results.length, 3);
+        assert.strictEqual(err.mongoose.results[0], err.mongoose.validationErrors[0]);
+        assert.equal(err.mongoose.results[1].code, 11000);
+        assert.strictEqual(err.mongoose.results[2], null);
+        return true;
+      }
+    );
+    assert.ok(await Test.exists({ _id: 3 }));
   });
 
   it('buffers connection helpers', async function() {

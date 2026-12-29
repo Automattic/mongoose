@@ -413,6 +413,26 @@ describe('model', function() {
 
         assert.ok(called);
       });
+
+      it('emits index-single-start and index-single-done with index fields and options', async function() {
+        const schema = new Schema({ name: String, email: String }, { autoIndex: false });
+        schema.index({ name: 1 });
+        schema.index({ email: 1 }, { unique: true, sparse: true });
+        const Test = db.model('Test', schema);
+
+        const events = [];
+        Test.on('index-single-start', (fields, options) => events.push(['start', fields, options]));
+        Test.on('index-single-done', (err, fields, options, name) => events.push(['done', err, fields, options, name]));
+
+        await Test.createIndexes();
+
+        assert.deepStrictEqual(events, [
+          ['start', { name: 1 }, {}],
+          ['done', null, { name: 1 }, {}, 'name_1'],
+          ['start', { email: 1 }, { unique: true, sparse: true }],
+          ['done', null, { email: 1 }, { unique: true, sparse: true }, 'email_1']
+        ]);
+      });
     });
   });
 
@@ -433,6 +453,26 @@ describe('model', function() {
     assert.deepEqual(indexes[1].partialFilterExpression, {
       'arr.name': { $exists: true }
     });
+  });
+
+  it('creates indexes for a model registered again with another collection name (gh-16796)', async function() {
+    const schema = new Schema({ username: { type: String, unique: true } });
+    const Test = db.model('Test', schema);
+    await Test.init();
+
+    const OtherTest = db.model('Test', null, 'gh16796_other');
+    assert.notStrictEqual(OtherTest.$init, Test.$init);
+    await OtherTest.init();
+
+    let indexes = await OtherTest.listIndexes();
+    assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'username_1']);
+
+    await db.dropDatabase();
+    await Test.init();
+    await OtherTest.init();
+
+    indexes = await OtherTest.listIndexes();
+    assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'username_1']);
   });
 
   it('skips automatic indexing on childSchema if autoIndex: false (gh-9150)', async function() {
@@ -546,7 +586,7 @@ describe('model', function() {
       let indexes = await User.listIndexes();
       assert.equal(indexes.length, 2);
       assert.deepEqual(indexes[1].key, { username: 1 });
-      assert.ok(!indexes[1].collation);
+      assert.ok(indexes[1].collation == null || indexes[1].collation.locale === 'simple');
 
       userSchema = new mongoose.Schema({ username: String }, { autoIndex: false });
       userSchema.index({ username: 1 }, {
@@ -698,7 +738,18 @@ describe('model', function() {
 
       await User.init();
       const indexes = await User.listIndexes();
-      assert.ok(!indexes[1].collation);
+      // `indexes[1].collation` will be `undefined` in MongoDB server 8.x
+      // but will be `{ locale: 'simple' }` in MongoDB server 9.x.
+      // This test does not switch on the MongoDB server version because
+      // `{ locale: 'simple' }` is the default collation behavior in all
+      // supported versions of MongoDB server, so even if the server starts
+      // reporting `{ locale: 'simple' }` in MongoDB server 8, that
+      // is still correct for the purposes of this test.
+      if (indexes[1].collation) {
+        assert.deepEqual(indexes[1].collation, { locale: 'simple' });
+      } else {
+        assert.equal(indexes[1].collation, undefined);
+      }
       await User.collection.drop();
     });
 

@@ -104,7 +104,7 @@ declare module 'mongoose' {
         ObtainSchemaGeneric<TSchema, 'TSchemaOptions'>
       >,
     TSchema,
-    ObtainSchemaGeneric<TSchema, 'TLeanResultType'>
+    Default__v<Require_id<ObtainSchemaGeneric<TSchema, 'TLeanResultType'>>>
   > & ObtainSchemaGeneric<TSchema, 'TStaticMethods'>;
 
   export function model<T>(name: string, schema?: Schema<T, any, any> | Schema<T & Document, any, any>, collection?: string, options?: CompileModelOptions): Model<T>;
@@ -677,6 +677,9 @@ declare module 'mongoose' {
     /** Removes index by name or index spec */
     removeIndex(index: string | AnyObject): this;
 
+    /** Removes the given virtual or virtuals from this schema. Throws if a virtual does not exist. */
+    removeVirtual(path: string | string[]): this;
+
     /** Returns an Array of path strings that are required by this schema. */
     requiredPaths(invalidate?: boolean): string[];
 
@@ -719,7 +722,7 @@ declare module 'mongoose' {
 
     /** Object of currently defined statics on this schema. */
     statics: { [F in keyof TStaticMethods]: TStaticMethods[F] } &
-    { [name: string]: ((this: TModelType, ...args: any[]) => unknown) & SupportsMiddlewareOption };
+    { [name: string]: { bivarianceHack(this: TModelType, ...args: any[]): unknown }['bivarianceHack'] & SupportsMiddlewareOption };
 
     toJSONSchema(options?: { useBsonType?: boolean }): Record<string, any>;
 
@@ -738,7 +741,7 @@ declare module 'mongoose' {
     static ObjectId: typeof Schema.Types.ObjectId;
   }
 
-  export type NumberSchemaDefinition = typeof Number | 'number' | 'Number' | typeof Schema.Types.Number | Schema.Types.Number;
+  export type NumberSchemaDefinition = typeof Number | 'number' | 'Number' | typeof Schema.Types.Number | Schema.Types.Number | 'int32' | 'Int32' | typeof Schema.Types.Int32 | Schema.Types.Int32;
   export type StringSchemaDefinition = typeof String | 'string' | 'String' | typeof Schema.Types.String | Schema.Types.String;
   export type BooleanSchemaDefinition = typeof Boolean | 'boolean' | 'Boolean' | typeof Schema.Types.Boolean | Schema.Types.Boolean;
   export type DateSchemaDefinition = DateConstructor | 'date' | 'Date' | typeof Schema.Types.Date | Schema.Types.Date;
@@ -908,7 +911,8 @@ declare module 'mongoose' {
 
   export type ProjectionType<T> = (InclusionProjection<T> & AnyObject)
     | (ExclusionProjection<T> & AnyObject)
-    | string;
+    | string
+    | readonly string[];
   export type SortValues = SortOrder;
 
   export type SortOrder = -1 | 1 | 'asc' | 'ascending' | 'desc' | 'descending';

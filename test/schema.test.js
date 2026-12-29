@@ -846,6 +846,28 @@ describe('schema', function() {
 
       });
 
+      it('converts `expires` in index options with a null prototype', function() {
+        const schema = new Schema({ createdAt: Date });
+
+        schema.index({ createdAt: 1 }, Object.assign(Object.create(null), { expires: '1h' }));
+
+        assert.deepEqual(schema.indexes(), [
+          [{ createdAt: 1 }, { expireAfterSeconds: 60 * 60 }]
+        ]);
+      });
+
+      it('keeps index options with a null prototype when calling `expires()`', function() {
+        const schema = new Schema({
+          createdAt: { type: Date, index: Object.assign(Object.create(null), { unique: true }) }
+        });
+
+        schema.path('createdAt').expires('1h');
+
+        const index = schema.path('createdAt')._index;
+        assert.equal(index.unique, true);
+        assert.equal(index.expireAfterSeconds, 60 * 60);
+      });
+
       it('compound based on name (gh-6499)', function() {
         const testSchema = new Schema({
           prop1: { type: String, index: { name: 'test1' } },
@@ -918,6 +940,66 @@ describe('schema', function() {
           { 'events.product': 1 }
         ]);
       });
+    });
+  });
+
+  describe('excludeIndexes with embedded discriminators', function() {
+    const createSchemas = function(pathOptions, schemaOptions) {
+      const eventSchema = new Schema(
+        { message: { type: String, index: true } },
+        { discriminatorKey: 'kind', _id: false, ...schemaOptions }
+      );
+      const clickedSchema = new Schema(
+        { element: { type: String, index: true } },
+        { _id: false }
+      );
+      clickedSchema.index({ element: 1, kind: 1 });
+      const purchasedSchema = new Schema(
+        { product: { type: String, unique: true } },
+        { _id: false }
+      );
+
+      const schema = new Schema({
+        name: { type: String, index: true },
+        lastEvent: { type: eventSchema, ...pathOptions },
+        events: { type: [eventSchema], ...pathOptions }
+      });
+      return { schema, clickedSchema, purchasedSchema };
+    };
+    const getIndexedPaths = schema => schema.indexes().map(index => Object.keys(index[0]).join(','));
+
+    it('builds the indexes of embedded discriminators by default', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas();
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema).sort(), [
+        'events.element',
+        'events.element,events.kind',
+        'events.message',
+        'events.product',
+        'lastEvent.element',
+        'lastEvent.element,lastEvent.kind',
+        'lastEvent.message',
+        'lastEvent.product',
+        'name'
+      ]);
+    });
+
+    it('skips the indexes of embedded discriminators when set on the path', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas({ excludeIndexes: true });
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema), ['name']);
+    });
+
+    it('skips the indexes of embedded discriminators when set on the subdocument schema', function() {
+      const { schema, clickedSchema, purchasedSchema } = createSchemas({}, { excludeIndexes: true });
+      schema.path('lastEvent').discriminator('Clicked', clickedSchema);
+      schema.path('events').discriminator('Purchased', purchasedSchema);
+
+      assert.deepStrictEqual(getIndexedPaths(schema), ['name']);
     });
   });
 
@@ -1439,7 +1521,7 @@ describe('schema', function() {
       assert.equal(ss.obj, ele.id);
     });
 
-    it('array of of schemas and objects (gh-7218)', function() {
+    it('array of schemas and objects (gh-7218)', function() {
       const baseSchema = new Schema({ created: Date }, { id: true });
       const s = new Schema([baseSchema, { name: String }], { id: false });
 
@@ -1871,6 +1953,7 @@ describe('schema', function() {
       assert.equal(casted.toString(), '6.2E+23');
 
     });
+
     describe('clone()', function() {
       it('works with an array of document arrays (gh-16462)', function() {
         const schema = new Schema({ a: [[{ x: Number }]] });
@@ -2562,6 +2645,10 @@ describe('schema', function() {
       assert.ok(!newSchema.path('m'));
       assert.ok(!newSchema.path('m.$*'));
       assert.equal(newSchema.pathType('m.k'), 'adhocOrUndefined');
+
+      // The removed map used to keep casting queries on its keys
+      const Test = mongoose.model('OmitMapTest', newSchema);
+      assert.deepStrictEqual(Test.find({ 'm.k': '42' }).cast(Test), { 'm.k': '42' });
     });
 
     it('removes the paths of an omitted subdocument (gh-16520)', function() {
@@ -3381,16 +3468,6 @@ describe('schema', function() {
     assert.ok(!doc3._otherTransform);
   });
 
-  it('disallows setting special properties with `add()` or constructor (gh-12085)', function() {
-    const maliciousPayload = '{"__proto__.toString": "Number"}';
-
-    assert.throws(() => {
-      mongoose.Schema(JSON.parse(maliciousPayload));
-    }, /__proto__/);
-
-    assert.ok({}.toString());
-  });
-
   it('enable defining virtual paths by using schema constructor (gh-11908)', async function() {
     function get() {return this.email.slice(this.email.indexOf('@') + 1);}
     function set(v) { this.email = [this.email.slice(0, this.email.indexOf('@')), v].join('@');}
@@ -3537,6 +3614,101 @@ describe('schema', function() {
     const doc = new Test({ name: 'Test' });
     assert.equal(doc.foo, undefined);
     assert.equal(doc.bar, undefined);
+  });
+
+  it('should remove the alias mapping when deleting an alias virtual', function() {
+    const schema = new Schema({
+      name: { type: String, alias: 'n' }
+    });
+    assert.equal(schema.aliases.n, 'name');
+    assert.ok(schema.virtuals.n);
+
+    schema.removeVirtual('n');
+    assert.ok(!schema.virtuals.n);
+    assert.ok(!schema.paths.n);
+    assert.equal(schema.aliases.n, undefined);
+
+    // `translateAliases` must not keep translating the removed alias.
+    const Test = db.model('TestRemoveVirtualAlias', schema);
+    assert.deepStrictEqual(Test.translateAliases({ n: 'Test' }), { n: 'Test' });
+  });
+
+  it('should keep sibling aliases when deleting one virtual from an alias array', function() {
+    const schema = new Schema({
+      name: { type: String, alias: ['n', 'nm'] }
+    });
+    assert.deepStrictEqual(schema.aliases, { n: 'name', nm: 'name' });
+
+    schema.removeVirtual('n');
+    assert.equal(schema.aliases.n, undefined);
+    assert.equal(schema.aliases.nm, 'name');
+    assert.ok(schema.virtuals.nm);
+
+    const Test = db.model('TestRemoveVirtualAliasArray', schema);
+    const doc = new Test({ nm: 'Test' });
+    assert.equal(doc.name, 'Test');
+    assert.deepStrictEqual(Test.translateAliases({ nm: 'Test' }), { name: 'Test' });
+  });
+
+  it('should leave unrelated aliases in place when deleting a non-alias virtual', function() {
+    const schema = new Schema({
+      name: { type: String, alias: 'n' }
+    });
+    schema.virtual('display').get(function() {
+      return this.name;
+    });
+
+    schema.removeVirtual('display');
+    assert.ok(!schema.virtuals.display);
+    assert.equal(schema.aliases.n, 'name');
+    assert.ok(schema.virtuals.n);
+
+    const Test = db.model('TestRemoveVirtualNoAlias', schema);
+    const doc = new Test({ n: 'Test' });
+    assert.equal(doc.name, 'Test');
+  });
+
+  it('should not bring back a removed alias on schemas derived with pick(), omit(), or add()', function() {
+    const schema = new Schema({
+      name: { type: String, alias: ['n', 'nm'] },
+      nested: { name: { type: String, alias: 'nested.n' } }
+    });
+
+    schema.removeVirtual(['n', 'nested.n']);
+    assert.deepStrictEqual(schema.path('name').options.alias, ['nm']);
+
+    const picked = schema.pick(['name', 'nested.name']);
+    assert.deepStrictEqual(picked.aliases, { nm: 'name' });
+    assert.ok(!picked.virtuals.n);
+    assert.ok(!picked.virtuals['nested.n']);
+
+    const omitted = schema.omit([]);
+    assert.deepStrictEqual(omitted.aliases, { nm: 'name' });
+    assert.ok(!omitted.virtuals.n);
+    assert.ok(!omitted.virtuals['nested.n']);
+
+    const added = new Schema({}).add(schema);
+    assert.deepStrictEqual(added.aliases, { nm: 'name' });
+    assert.ok(!added.virtuals.n);
+    assert.ok(!added.virtuals['nested.n']);
+  });
+
+  it('should remove aliases pointing to a path removed with remove()', function() {
+    const schema = new Schema({
+      name: { type: String, alias: 'n' },
+      nested: { name: { type: String, alias: 'nested.n' } },
+      age: { type: Number, alias: 'a' }
+    });
+
+    schema.remove(['name', 'nested']);
+    assert.deepStrictEqual(schema.aliases, { a: 'age' });
+    assert.ok(!schema.virtuals.n);
+    assert.ok(!schema.virtuals['nested.n']);
+    assert.ok(schema.virtuals.a);
+    assert.equal(schema.omit([]).aliases.n, undefined);
+
+    const Test = db.model('TestRemovePathAlias', schema);
+    assert.deepStrictEqual(Test.translateAliases({ n: 'Test', a: 1 }), { n: 'Test', age: 1 });
   });
 
   it('should throw an error if attempting to delete a virtual path that does not exist gh-8397', function() {
@@ -4565,6 +4737,60 @@ describe('schema', function() {
       assert.ok(!validate({ _id: '0'.repeat(24), level: 1, status: 'maybe' }));
       assert.ok(!validate({ _id: '0'.repeat(24), level: 3 }));
     });
+
+    it('only requires paths that are required in every document (gh-16922)', function() {
+      const isRequired = function() { return this.type === 'company'; };
+      const schema = new Schema({
+        func: { type: String, required: isRequired },
+        funcWithMessage: { type: String, required: [isRequired, 'is required'] },
+        funcInObject: { type: String, required: { isRequired, message: 'is required' } },
+        falseWithMessage: { type: String, required: [false, 'is required'] },
+        trueWithMessage: { type: String, required: [true, 'is required'] },
+        nested: { funcWithMessage: { type: String, required: [isRequired, 'is required'] } },
+        list: [{ type: String, required: [isRequired, 'is required'] }],
+        union: { type: Schema.Types.Union, of: [String, Number], required: [isRequired, 'is required'] }
+      }, { _id: false });
+
+      assert.deepStrictEqual(schema.toJSONSchema(), {
+        type: 'object',
+        required: ['trueWithMessage'],
+        properties: {
+          func: { type: ['string', 'null'] },
+          funcWithMessage: { type: ['string', 'null'] },
+          funcInObject: { type: ['string', 'null'] },
+          falseWithMessage: { type: ['string', 'null'] },
+          trueWithMessage: { type: 'string' },
+          nested: {
+            type: ['object', 'null'],
+            properties: { funcWithMessage: { type: ['string', 'null'] } }
+          },
+          list: { type: ['array', 'null'], items: { type: ['string', 'null'] } },
+          union: { anyOf: [{ type: 'null' }, { type: 'string' }, { type: 'number' }] }
+        }
+      });
+      assert.deepStrictEqual(schema.toJSONSchema({ useBsonType: true }).required, ['trueWithMessage']);
+    });
+
+    it('uses the value set with the `required()` function (gh-16922)', function() {
+      const schema = new Schema({
+        name: String,
+        email: { type: String, required: true },
+        phone: { type: String, required: true }
+      }, { _id: false });
+      schema.path('name').required(true);
+      schema.path('email').required(false);
+      schema.path('phone').required(function() { return this.email == null; });
+
+      assert.deepStrictEqual(schema.toJSONSchema(), {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string' },
+          email: { type: ['string', 'null'] },
+          phone: { type: ['string', 'null'] }
+        }
+      });
+    });
   });
 
   it('path() clears existing child schemas (gh-15253)', async function() {
@@ -4604,5 +4830,111 @@ describe('schema', function() {
 
     assert.deepStrictEqual(firstCall, [[{ content: 'text' }, {}]]);
     assert.deepStrictEqual(secondCall, [[{ content: 'text' }, {}]]);
+  });
+
+  it('applies defaults for subdocument paths added or removed before the model is compiled', function() {
+    const childSchema = new Schema({ kind: String }, { _id: false });
+    const schema = new Schema({ children: [childSchema] });
+    // Add and remove paths after creating the document array, like a global plugin
+    // would when compiling the model
+    const compiledChildSchema = schema.path('children').schema;
+    compiledChildSchema.add({ status: { type: String, default: 'active' }, notes: { type: String, default: 'none' } });
+    compiledChildSchema.remove('notes');
+    const Test = db.model('Test', schema);
+
+    const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), children: [{}] });
+    assert.strictEqual(doc.children[0].status, 'active');
+    assert.strictEqual(doc.children[0].get('notes'), undefined);
+    assert.strictEqual(new Test({ children: [{}] }).children[0].status, 'active');
+  });
+
+  it('applies subdocument defaults set with default() before the model is compiled', function() {
+    const schema = new Schema({
+      children: [new Schema({ status: String })],
+      child: new Schema({ status: String })
+    });
+    schema.path('children').schema.path('status').default('active');
+    schema.path('child').schema.path('status').default('active');
+    const Test = db.model('Test', schema);
+
+    const doc = new Test({ children: [{}], child: {} });
+    assert.strictEqual(doc.children[0].status, 'active');
+    assert.strictEqual(doc.child.status, 'active');
+  });
+
+  it('applies defaults from discriminators registered after creating a document', function() {
+    const childSchema = new Schema({ name: String });
+    const Base = db.model('Test', new Schema({ name: String, children: [childSchema] }));
+    new Base({ children: [{}] });
+
+    const Discriminator = Base.discriminator('Discriminator', new Schema({
+      status: { type: String, default: 'active' }
+    }));
+    Base.schema.path('children').discriminator('ChildDiscriminator', new Schema({
+      status: { type: String, default: 'active' }
+    }));
+
+    assert.strictEqual(new Discriminator({}).status, 'active');
+    const doc = new Base({ children: [{ __t: 'ChildDiscriminator' }] });
+    assert.strictEqual(doc.children[0].status, 'active');
+  });
+
+  it('applies subdocument transforms set before the model is compiled', function() {
+    const toUpperCase = v => v.toUpperCase();
+    const schema = new Schema({
+      children: [new Schema({ status: String })],
+      child: new Schema({ status: String })
+    });
+    schema.path('children').schema.path('status').transform(toUpperCase);
+    schema.path('child').schema.path('status').transform(toUpperCase);
+    schema.path('children').schema.add({ notes: { type: String, transform: toUpperCase } });
+    const Test = db.model('Test', schema);
+
+    const doc = new Test({
+      children: [{ status: 'active', notes: 'test' }],
+      child: { status: 'active' }
+    }).toObject();
+    assert.strictEqual(doc.children[0].status, 'ACTIVE');
+    assert.strictEqual(doc.children[0].notes, 'TEST');
+    assert.strictEqual(doc.child.status, 'ACTIVE');
+  });
+
+  it('applies transforms from discriminators registered after serializing a document', function() {
+    const toUpperCase = v => v.toUpperCase();
+    const childSchema = new Schema({ name: { type: String, transform: toUpperCase } });
+    const Base = db.model('Test', new Schema({
+      name: { type: String, transform: toUpperCase },
+      children: [childSchema]
+    }));
+    new Base({ children: [{}] }).toObject();
+
+    // Check the embedded discriminator first: embedded discriminators don't compile a model,
+    // so `Base.discriminator()` below would clear the embedded discriminator's cache
+    Base.schema.path('children').discriminator('ChildDiscriminator', new Schema({
+      status: { type: String, transform: toUpperCase }
+    }));
+    const parent = new Base({ children: [{ __t: 'ChildDiscriminator', name: 'test', status: 'active' }] }).toObject();
+    assert.strictEqual(parent.children[0].name, 'TEST');
+    assert.strictEqual(parent.children[0].status, 'ACTIVE');
+
+    const Discriminator = Base.discriminator('Discriminator', new Schema({
+      status: { type: String, transform: toUpperCase }
+    }));
+    const doc = new Discriminator({ name: 'test', status: 'active' }).toObject();
+    assert.strictEqual(doc.name, 'TEST');
+    assert.strictEqual(doc.status, 'ACTIVE');
+  });
+
+  it('picks up changes to a child schema shared with an existing model when compiling a model', function() {
+    const childSchema = new Schema({ status: String });
+    const Test1 = db.model('Test1', new Schema({ children: [childSchema] }));
+    new Test1({ children: [{}] }).toObject();
+
+    childSchema.path('status').default('active');
+    childSchema.path('status').transform(v => v.toUpperCase());
+    const Test2 = db.model('Test2', new Schema({ children: [childSchema] }));
+
+    const doc = new Test2({ children: [{}] }).toObject();
+    assert.strictEqual(doc.children[0].status, 'ACTIVE');
   });
 });

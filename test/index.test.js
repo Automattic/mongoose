@@ -495,6 +495,82 @@ describe('mongoose module:', function() {
     assert.ok(called.indexOf(schema) !== -1);
   });
 
+  it('does not apply sharding or saveSubdocs plugins to subdocuments', function() {
+    const m = new Mongoose();
+    const childSchema = new m.Schema({ name: String }, { shardKey: { name: 1 } });
+    const Parent = m.model('Parent', new m.Schema({ child: childSchema, children: [childSchema] }));
+    for (const path of ['child', 'children']) {
+      const middleware = Parent.schema.path(path).Constructor._middleware;
+      const saveHooks = middleware._pres.get('save') || [];
+      assert.ok(saveHooks.some(hook => hook.fn.name === 'trackTransactionPreSave'));
+      assert.ok(!saveHooks.some(hook => hook.fn.name.startsWith('saveSubdocs')));
+      assert.ok(!saveHooks.some(hook => hook.fn.name.startsWith('shardingPlugin')));
+      assert.ok(!middleware.hasHooks('init'));
+    }
+
+    const Root = m.model('Root', new m.Schema({ name: String }, { shardKey: { name: 1 } }));
+    const rootSaveHooks = Root._middleware._pres.get('save') || [];
+    assert.ok(rootSaveHooks.some(hook => hook.fn.name === 'saveSubdocsPreSave'));
+    assert.ok(rootSaveHooks.some(hook => hook.fn.name === 'shardingPluginPreSave'));
+    assert.ok(rootSaveHooks.some(hook => hook.fn.name === 'trackTransactionPreSave'));
+    assert.ok(Root._middleware.hasHooks('init'));
+  });
+
+  for (const rootFirst of [false, true]) {
+    it(`filters root-only middleware on shared schemas when compiling ${rootFirst ? 'root first' : 'child first'}`, function() {
+      const m = new Mongoose();
+      const sharedSchema = new m.Schema({ name: String }, { shardKey: { name: 1 } });
+      const pluginCalls = [];
+      m.plugin(schema => pluginCalls.push(schema));
+
+      let Root;
+      let Parent;
+      const compileRoot = () => { Root = m.model('SharedRoot', sharedSchema); };
+      const compileParent = () => {
+        Parent = m.model('SharedParent', new m.Schema({ child: sharedSchema, children: [sharedSchema] }));
+      };
+
+      if (rootFirst) {
+        compileRoot();
+        compileParent();
+      } else {
+        compileParent();
+        compileRoot();
+      }
+
+      assert.equal(pluginCalls.filter(schema => schema === sharedSchema).length, 1);
+      const rootSaveHooks = Root._middleware._pres.get('save') || [];
+      assert.equal(rootSaveHooks.filter(hook => hook.fn.name === 'saveSubdocsPreSave').length, 1);
+      assert.equal(rootSaveHooks.filter(hook => hook.fn.name === 'shardingPluginPreSave').length, 1);
+      assert.ok(Root._middleware.hasHooks('init'));
+
+      for (const path of ['child', 'children']) {
+        const middleware = Parent.schema.path(path).Constructor._middleware;
+        const saveHooks = middleware._pres.get('save') || [];
+        assert.ok(!saveHooks.some(hook => hook.fn.name.startsWith('saveSubdocs')));
+        assert.ok(!saveHooks.some(hook => hook.fn.name.startsWith('shardingPlugin')));
+        assert.ok(!middleware.hasHooks('init'));
+      }
+    });
+  }
+
+  it('does not apply sharding or saveSubdocs to document array discriminators', function() {
+    const m = new Mongoose();
+    m.set('applyPluginsToDiscriminators', true);
+    const childSchema = new m.Schema({ kind: String }, { discriminatorKey: 'kind', shardKey: { kind: 1 } });
+    const parentSchema = new m.Schema({ children: [childSchema] });
+    parentSchema.path('children').discriminator('Special', new m.Schema({ extra: String }), { clone: false });
+
+    const Parent = m.model('Parent', parentSchema);
+    const middleware = Parent.schema.path('children').Constructor.discriminators.Special._middleware;
+
+    assert.ok(!middleware.hasHooks('init'));
+    const saveHooks = middleware._pres.get('save') || [];
+    assert.ok(saveHooks.some(hook => hook.fn.name === 'trackTransactionPreSave'));
+    assert.ok(!saveHooks.some(hook => hook.fn.name.startsWith('saveSubdocs')));
+    assert.ok(!saveHooks.some(hook => hook.fn.name.startsWith('shardingPlugin')));
+  });
+
   it('global plugins recompile schemas (gh-7572)', function() {
     function helloPlugin(schema) {
       schema.virtual('greeting').get(() => 'hello');
@@ -731,6 +807,14 @@ describe('mongoose module:', function() {
       }, /Schema hasn't been registered/);
     });
 
+    it('does not treat Object.prototype properties as models', function() {
+      assert.throws(() => mongoose.model('constructor'), /Schema hasn't been registered for model "constructor"/);
+      assert.throws(() => mongoose.model('toString'), /Schema hasn't been registered for model "toString"/);
+      assert.throws(() => mongoose.model('__proto__'), /Schema hasn't been registered for model "__proto__"/);
+      assert.throws(() => mongoose.model('__proto__', new Schema({ name: String })), /Model name "__proto__" is not allowed/);
+      assert.strictEqual(Object.getPrototypeOf(mongoose.models), Object.prototype);
+    });
+
     describe('passing collection name', function() {
       describe('when model name already exists', function() {
         it('returns a new uncached model', function() {
@@ -855,7 +939,7 @@ describe('mongoose module:', function() {
     }, { message: 'Cannot populate path `favoriteGame` because it is not in your schema. Set the `strictPopulate` option to false to override.' });
     await mongoose.disconnect();
   });
-  it('allows global `strictPopulate` to be overriden on specific queries set to true (gh-10694)', async function() {
+  it('allows global `strictPopulate` to be overridden on specific queries set to true (gh-10694)', async function() {
     const mongoose = new Mongoose();
     mongoose.set('strictPopulate', false);
     const schema = new mongoose.Schema({ name: String });
@@ -871,7 +955,7 @@ describe('mongoose module:', function() {
     }, { message: 'Cannot populate path `favoriteGame` because it is not in your schema. Set the `strictPopulate` option to false to override.' });
     await mongoose.disconnect();
   });
-  it('allows global `strictPopulate` to be overriden on specific queries set to false (gh-10694)', async function() {
+  it('allows global `strictPopulate` to be overridden on specific queries set to false (gh-10694)', async function() {
     const mongoose = new Mongoose();
     mongoose.set('strictPopulate', false);
     const schema = new mongoose.Schema({ name: String });

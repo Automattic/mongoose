@@ -72,6 +72,16 @@ describe('SchemaUUID', function() {
     assert.ok(errors.x.reason.message.includes('not a valid UUID string'), errors.x.reason.message);
   });
 
+  it('casts nil and max UUID strings', function() {
+    const nil = '00000000-0000-0000-0000-000000000000';
+    const max = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+
+    const doc = new Model({ x: nil, y: [max] });
+    assert.ifError(doc.validateSync());
+    assert.strictEqual(doc.x.toString(), nil);
+    assert.strictEqual(doc.y[0].toString(), max);
+  });
+
   it('should work with $in and $nin and $all', async function() {
     const doc1 = new Model({ y: ['f8010af3-bc2c-45e6-85c6-caa30c4a7d34', 'c6f59133-4f84-45a8-bc1d-8f172803e4fe', 'df1309e0-58c5-427a-b22f-6c0fc445ccc0'] });
     const doc2 = new Model({ y: ['13d51406-cd06-4fc2-93d1-4fad9b3eecd7', 'f004416b-e02a-4212-ac77-2d3fcf04898b', '5b544b71-8988-422b-a4df-bf691939fe4e'] });
@@ -273,5 +283,64 @@ describe('SchemaUUID', function() {
 
     doc = await Test.findOne({ uuids: { $all: [uuid1, uuid3] } });
     assert.ok(!doc);
+  });
+
+  it('supports $gt, $gte, $lt, $lte operators', async function() {
+    const uuid1 = '018f0000-0000-7000-8000-000000000001';
+    const uuid2 = '018f0000-0000-7000-8000-000000000002';
+    const uuid3 = '018f0000-0000-7000-8000-000000000003';
+    await Model.create([{ x: uuid1 }, { x: uuid2 }, { x: uuid3 }]);
+
+    const gtDocs = await Model.find({ x: { $gt: uuid1 } }).sort({ x: 1 });
+    assert.deepStrictEqual(gtDocs.map(d => d.x.toString()), [uuid2, uuid3]);
+
+    const gteDocs = await Model.find({ x: { $gte: uuid2 } }).sort({ x: 1 });
+    assert.deepStrictEqual(gteDocs.map(d => d.x.toString()), [uuid2, uuid3]);
+
+    const ltDocs = await Model.find({ x: { $lt: uuid3 } }).sort({ x: 1 });
+    assert.deepStrictEqual(ltDocs.map(d => d.x.toString()), [uuid1, uuid2]);
+
+    const lteDocs = await Model.find({ x: { $lte: uuid2 } }).sort({ x: 1 });
+    assert.deepStrictEqual(lteDocs.map(d => d.x.toString()), [uuid1, uuid2]);
+
+    const rangeDocs = await Model.find({ x: { $gt: uuid1, $lt: uuid3 } });
+    assert.deepStrictEqual(rangeDocs.map(d => d.x.toString()), [uuid2]);
+  });
+
+  it('applies setters and handles non-array $in/$nin in query conditionals', async function() {
+    const uuid1 = '018f0000-0000-7000-8000-000000000001';
+    const uuid2 = '018f0000-0000-7000-8000-000000000002';
+    const schema = new Schema({
+      x: {
+        type: Schema.Types.UUID,
+        set: v => (typeof v === 'string' ? v.replace(/^prefix:/, '') : v)
+      }
+    });
+    db.deleteModel(/Test/);
+    const Test = db.model('Test', schema);
+    await Test.create([{ x: uuid1 }, { x: uuid2 }]);
+
+    const neDocs = await Test.find({ x: { $ne: `prefix:${uuid1}` } });
+    assert.deepStrictEqual(neDocs.map(d => d.x.toString()), [uuid2]);
+
+    const inDocs = await Test.find({ x: { $in: [`prefix:${uuid1}`] } });
+    assert.deepStrictEqual(inDocs.map(d => d.x.toString()), [uuid1]);
+
+    const ninDocs = await Test.find({ x: { $nin: [`prefix:${uuid1}`] } });
+    assert.deepStrictEqual(ninDocs.map(d => d.x.toString()), [uuid2]);
+
+    const gtDocs = await Test.find({ x: { $gt: `prefix:${uuid1}` } });
+    assert.deepStrictEqual(gtDocs.map(d => d.x.toString()), [uuid2]);
+
+    const nonArrayInDocs = await Test.find({ x: { $in: uuid1 } });
+    assert.deepStrictEqual(nonArrayInDocs.map(d => d.x.toString()), [uuid1]);
+
+    const nonArrayNinDocs = await Test.find({ x: { $nin: uuid1 } });
+    assert.deepStrictEqual(nonArrayNinDocs.map(d => d.x.toString()), [uuid2]);
+
+    await assert.rejects(
+      Test.find({ x: { $gt: 'not-a-uuid' } }),
+      err => err instanceof mongoose.Error.CastError && err.path === 'x'
+    );
   });
 });

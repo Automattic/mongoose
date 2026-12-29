@@ -66,6 +66,23 @@ describe('model', function() {
       assert.equal(hydrated.isModified('title'), false);
     });
 
+    it('runs init middleware on array subdocuments', function() {
+      const calls = [];
+      const childSchema = new Schema({ name: String });
+      childSchema.pre('init', function(raw) {
+        calls.push(`pre: ${raw.name}`);
+      });
+      childSchema.post('init', function() {
+        calls.push(`post: ${this.name}`);
+      });
+
+      const Model = db.model('InitArraySubdocument', new Schema({ children: [childSchema] }));
+      const doc = Model.hydrate({ children: [{ name: 'child' }] });
+
+      assert.equal(doc.children[0].name, 'child');
+      assert.deepStrictEqual(calls, ['pre: child', 'post: child']);
+    });
+
     it('runs validators', async function() {
       const hydrated = Breakfast.hydrate({
         _id: '000000000000000000000001',
@@ -106,6 +123,32 @@ describe('model', function() {
       assert.equal(doc.isModified(), false);
       assert.ok(!doc.$__delta());
       assert.ok(!doc.prop);
+    });
+
+    it('handles `_id` in projection like MongoDB does', function() {
+      db.deleteModel(/Test2/);
+      const schema = new Schema({ name: String, age: Number });
+      const Model = db.model('Test2', schema);
+      const _id = new DocumentObjectId();
+      const obj = () => ({ _id, name: 'test', age: 42 });
+
+      let doc = Model.hydrate(obj(), 'name');
+      assert.deepStrictEqual(doc.toObject(), { _id, name: 'test' });
+
+      doc = Model.hydrate(obj(), { name: 1, _id: 0 });
+      assert.deepStrictEqual(doc.toObject(), { name: 'test' });
+
+      doc = Model.hydrate(obj(), { _id: 0 });
+      assert.deepStrictEqual(doc.toObject(), { name: 'test', age: 42 });
+    });
+
+    it('supports `_id: 1` in an exclusive projection', function() {
+      db.deleteModel(/Test2/);
+      const Model = db.model('Test2', new Schema({ name: String, age: Number }));
+      const _id = new DocumentObjectId();
+
+      const doc = Model.hydrate({ _id, name: 'test', age: 42 }, { age: 0, _id: 1 });
+      assert.deepStrictEqual(doc.toObject(), { _id, name: 'test' });
     });
 
     it('works correctly with model discriminators', function() {

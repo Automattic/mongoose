@@ -369,6 +369,53 @@ describe('types.buffer', function() {
     }
   });
 
+  it('saves changes made with newer Buffer methods', async function() {
+    const User = db.model('Test', UserBuffer);
+    const { _id } = await User.create({ required: Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]) });
+
+    const methods = {
+      writeBigInt64LE: [-5n],
+      writeBigInt64BE: [-5n],
+      writeBigUInt64LE: [5n],
+      writeBigUInt64BE: [5n],
+      writeBigUint64LE: [6n],
+      writeBigUint64BE: [6n],
+      writeUIntLE: [9, 0, 6],
+      writeUIntBE: [9, 0, 6],
+      writeUintLE: [10, 0, 6],
+      writeUintBE: [10, 0, 6],
+      writeIntLE: [-9, 0, 6],
+      writeIntBE: [-9, 0, 6],
+      writeUint8: [11],
+      writeUint16LE: [12],
+      writeUint16BE: [12],
+      writeUint32LE: [13],
+      writeUint32BE: [13],
+      swap16: [],
+      swap32: [],
+      swap64: [],
+      reverse: [],
+      sort: [],
+      copyWithin: [0, 4]
+    };
+
+    for (const [method, args] of Object.entries(methods)) {
+      await User.updateOne({ _id }, { required: Buffer.from([8, 1, 7, 2, 6, 3, 5, 4]) });
+      const doc = await User.findById(_id);
+
+      const expected = Buffer.from(doc.required);
+      const expectedResult = expected[method](...args);
+      const result = doc.required[method](...args);
+
+      assert.ok(doc.isModified('required'), method);
+      assert.strictEqual(result, expectedResult === expected ? doc.required : expectedResult, method);
+      await doc.save();
+
+      const { required } = await User.findById(_id);
+      assert.strictEqual(required.toString('hex'), expected.toString('hex'), method);
+    }
+  });
+
   it('can be set to null', async function() {
     const User = db.model('Test', UserBuffer);
     const user = new User({ array: [null], required: Buffer.alloc(1) });

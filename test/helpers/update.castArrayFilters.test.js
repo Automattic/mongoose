@@ -451,4 +451,98 @@ describe('castArrayFilters', function() {
     castArrayFilters(q3);
     assert.strictEqual(q3.options.arrayFilters[0]['item._id'], 42);
   });
+
+  it('casts the remaining array filters after a path that is not in the schema with `strictQuery: false`', function() {
+    const schema = new Schema({
+      arr: [{ id: Number, date: Date }]
+    }, { strictQuery: false });
+    const q = new Query();
+    q.schema = schema;
+
+    const update = { $set: { 'arr.$[x].id': 1, 'arr.$[y].id': 2, 'arr.$[z].id': 3 } };
+    q.updateOne({}, update, {
+      arrayFilters: [
+        { 'x.notInSchema': '1', 'x.id': '1' },
+        { 'y.date': { $gte: '2018-01-01' } },
+        { $or: [{ 'z.notInSchema': '3' }, { 'z.id': '3' }] }
+      ]
+    });
+    castArrayFilters(q);
+
+    const arrayFilters = q.options.arrayFilters;
+    assert.strictEqual(arrayFilters[0]['x.notInSchema'], '1');
+    assert.strictEqual(arrayFilters[0]['x.id'], 1);
+    assert.ok(arrayFilters[1]['y.date'].$gte instanceof Date);
+    assert.strictEqual(arrayFilters[2].$or[0]['z.notInSchema'], '3');
+    assert.strictEqual(arrayFilters[2].$or[1]['z.id'], 3);
+  });
+
+  it('casts `$or` and `$and` that come after a field key in the same filter (gh-16637)', function() {
+    const schema = new Schema({
+      arr: [{ id: Number, deleted: Boolean }]
+    });
+    const q = new Query();
+    q.schema = schema;
+
+    q.updateOne({}, { $set: { 'arr.$[el].id': 1 } }, {
+      arrayFilters: [
+        { 'el.deleted': 'false', $or: [{ 'el.id': '12' }, { 'el.id': { $exists: false } }] },
+        { 'el.deleted': 'true', $and: [{ 'el.id': { $gte: '3' } }] }
+      ]
+    });
+    castArrayFilters(q);
+
+    const arrayFilters = q.options.arrayFilters;
+    assert.deepStrictEqual(arrayFilters[0], {
+      'el.deleted': false,
+      $or: [{ 'el.id': 12 }, { 'el.id': { $exists: false } }]
+    });
+    assert.deepStrictEqual(arrayFilters[1], {
+      'el.deleted': true,
+      $and: [{ 'el.id': { $gte: 3 } }]
+    });
+  });
+
+  it('casts field keys that come after a leading `$or` (gh-16637)', function() {
+    const schema = new Schema({
+      arr: [{ id: Number, deleted: Boolean }]
+    });
+    const q = new Query();
+    q.schema = schema;
+
+    q.updateOne({}, { $set: { 'arr.$[el].id': 1 } }, {
+      arrayFilters: [{ $or: [{ 'el.id': '12' }], 'el.deleted': 'true' }]
+    });
+    castArrayFilters(q);
+
+    assert.deepStrictEqual(q.options.arrayFilters[0], { $or: [{ 'el.id': 12 }], 'el.deleted': true });
+  });
+
+  it('skips array filters whose identifier is an Object.prototype property', function() {
+    const schema = new Schema({ arr: [{ id: Number }] });
+    const q = new Query();
+    q.schema = schema;
+
+    q.updateOne({}, { $set: { 'arr.$[el].id': 1 } }, {
+      arrayFilters: [{ 'el.id': '12' }, { toString: '1' }, { 'constructor.id': '1' }]
+    });
+    castArrayFilters(q);
+
+    assert.deepStrictEqual(q.options.arrayFilters, [{ 'el.id': 12 }, { toString: '1' }, { 'constructor.id': '1' }]);
+  });
+
+  it('casts `$nor` (gh-16637)', function() {
+    const schema = new Schema({
+      arr: [{ id: Number }]
+    });
+    const q = new Query();
+    q.schema = schema;
+
+    q.updateOne({}, { $set: { 'arr.$[el].id': 1 } }, {
+      arrayFilters: [{ $nor: [{ 'el.id': '12' }] }]
+    });
+    castArrayFilters(q);
+
+    assert.strictEqual(q.options.arrayFilters[0].$nor[0]['el.id'], 12);
+  });
 });

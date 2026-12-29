@@ -180,15 +180,15 @@ const animalSchema = new Schema({ name: String, type: String },
   // Assign a function to the "methods" object of our animalSchema through schema options.
   // By following this approach, there is no need to create a separate TS type to define the type of the instance functions.
     methods: {
-      findSimilarTypes(cb) {
-        return mongoose.model('Animal').find({ type: this.type }, cb);
+      findSimilarTypes() {
+        return mongoose.model('Animal').find({ type: this.type });
       }
     }
   });
 
 // Or, assign a function to the "methods" object of our animalSchema
-animalSchema.methods.findSimilarTypes = function(cb) {
-  return mongoose.model('Animal').find({ type: this.type }, cb);
+animalSchema.methods.findSimilarTypes = function() {
+  return mongoose.model('Animal').find({ type: this.type });
 };
 ```
 
@@ -199,9 +199,8 @@ to them.
 const Animal = mongoose.model('Animal', animalSchema);
 const dog = new Animal({ type: 'dog' });
 
-dog.findSimilarTypes((err, dogs) => {
-  console.log(dogs); // woof
-});
+const dogs = await dog.findSimilarTypes();
+console.log(dogs); // woof
 ```
 
 * Overwriting a default mongoose document method may lead to unpredictable results. See [this](api/schema.html#schema_Schema-reserved) for more details.
@@ -270,13 +269,11 @@ animalSchema.query.byName = function(name) {
 
 const Animal = mongoose.model('Animal', animalSchema);
 
-Animal.find().byName('fido').exec((err, animals) => {
-  console.log(animals);
-});
+const animals = await Animal.find().byName('fido').exec();
+console.log(animals);
 
-Animal.findOne().byName('fido').exec((err, animal) => {
-  console.log(animal);
-});
+const animal = await Animal.findOne().byName('fido').exec();
+console.log(animal);
 ```
 
 ## Indexes {#indexes}
@@ -561,6 +558,7 @@ Valid options:
 * [statics](#statics)
 * [strict](#strict)
 * [strictQuery](#strictQuery)
+* [strictRead](#strictRead)
 * [toJSON](#toJSON)
 * [toObject](#toObject)
 * [typeKey](#typeKey)
@@ -578,6 +576,7 @@ Valid options:
 * [query](#query-helpers)
 * [autoSearchIndex](#autoSearchIndex)
 * [readConcern](#readConcern)
+* [defaultSort](#defaultSort)
 <!-- markdownlint-enable MD051 -->
 
 ## option: autoIndex {#autoIndex}
@@ -593,7 +592,7 @@ carefully in production, you can set `autoIndex` to false.
 ```javascript
 const schema = new Schema({ /* ... */ }, { autoIndex: false });
 const Clock = mongoose.model('Clock', schema);
-Clock.ensureIndexes(callback);
+await Clock.ensureIndexes();
 ```
 
 The `autoIndex` option is set to `true` by default. You can change this
@@ -743,13 +742,14 @@ schema, you may disable it by passing this option at schema construction time.
 const schema = new Schema({ name: String });
 const Page = mongoose.model('Page', schema);
 const p = new Page({ name: 'mongodb.org' });
-console.log(p.id); // '50341373e894ad16347efe01'
+console.log(p.id === p._id.toString()); // true
 
 // disabled id
-const schema = new Schema({ name: String }, { id: false });
-const Page = mongoose.model('Page', schema);
-const p = new Page({ name: 'mongodb.org' });
-console.log(p.id); // undefined
+const noIdSchema = new Schema({ name: String }, { id: false });
+const PageWithoutId = mongoose.model('PageWithoutId', noIdSchema);
+const page = new PageWithoutId({ name: 'mongodb.org' });
+console.log(page.id); // undefined
+console.log(page._id instanceof mongoose.Types.ObjectId); // true
 ```
 
 ## option: _id {#_id}
@@ -777,9 +777,8 @@ const parentSchema = new Schema({ children: [childSchema] });
 
 const Model = mongoose.model('Model', parentSchema);
 
-Model.create({ children: [{ name: 'Luke' }] }, (error, doc) => {
-  // doc.children[0]._id will be undefined
-});
+const doc = await Model.create({ children: [{ name: 'Luke' }] });
+// doc.children[0]._id will be undefined
 ```
 
 ## option: minimize {#minimize}
@@ -848,18 +847,11 @@ The alias of each pref is also permitted so instead of having to type out
 The read option also allows us to specify *tag sets*. These tell the
 [driver](https://github.com/mongodb/node-mongodb-native/) from which members
 of the replica-set it should attempt to read. Read more about tag sets
-in the [MongoDB documentation on replica set tag sets](http://www.mongodb.com/docs/manual/applications/replication/#tag-sets) and
+in the [MongoDB documentation on replica set tag sets](https://www.mongodb.com/docs/manual/core/read-preference-tags/#std-label-replica-set-read-preference-tag-sets) and
 in the [MongoDB core documentation on read preference](https://www.mongodb.com/docs/manual/core/read-preference).
 
-*NOTE: you may also specify the driver read preference [strategy](https://www.mongodb.com/docs/manual/core/read-preference/#read-preference-modes)
-option when connecting:*
-
 ```javascript
-// pings the replset members periodically to track network latency
-const options = { replset: { strategy: 'ping' } };
-mongoose.connect(uri, options);
-
-const schema = new Schema({ /* ... */ }, { read: ['nearest', { disk: 'ssd' }] });
+const schema = new Schema({ /* ... */ }, { read: ['nearest', [{ disk: 'ssd' }]] });
 mongoose.model('JellyBean', schema);
 ```
 
@@ -899,15 +891,15 @@ model constructor that were not specified in our schema do not get saved to
 the db.
 
 ```javascript
-const thingSchema = new Schema({ /* ... */ })
+const thingSchema = new Schema({ /* ... */ });
 const Thing = mongoose.model('Thing', thingSchema);
 const thing = new Thing({ iAmNotInTheSchema: true });
-thing.save(); // iAmNotInTheSchema is not saved to the db
+await thing.save(); // iAmNotInTheSchema is not saved to the db
 
-// set to false..
-const thingSchema = new Schema({ /* ... */ }, { strict: false });
-const thing = new Thing({ iAmNotInTheSchema: true });
-thing.save(); // iAmNotInTheSchema is now saved to the db!!
+const looseSchema = new Schema({ /* ... */ }, { strict: false });
+const LooseThing = mongoose.model('LooseThing', looseSchema);
+const looseThing = new LooseThing({ iAmNotInTheSchema: true });
+await looseThing.save(); // iAmNotInTheSchema is saved to the db
 ```
 
 This also affects the use of `doc.set()` to set a property value.
@@ -925,8 +917,9 @@ boolean argument:
 
 ```javascript
 const Thing = mongoose.model('Thing');
-const thing = new Thing(doc, true);  // enables strict mode
-const thing = new Thing(doc, false); // disables strict mode
+const doc = { iAmNotInTheSchema: true };
+const strictThing = new Thing(doc, true); // enables strict mode
+const looseThing = new Thing(doc, false); // disables strict mode
 ```
 
 The `strict` option may also be set to `"throw"` which will cause errors
@@ -1011,6 +1004,49 @@ However, you can override this behavior globally:
 ```javascript
 // Set `strictQuery` to `true` to omit unknown fields in queries.
 mongoose.set('strictQuery', true);
+```
+
+## option: strictRead {#strictRead}
+
+The `strict` option controls what Mongoose does with fields that aren't in your schema when you write.
+The `strictRead` option controls what Mongoose does with those fields when it hydrates a document from MongoDB.
+
+By default, `strictRead` is `false`, so Mongoose keeps fields that are in MongoDB but not in your schema.
+
+```javascript
+const userSchema = new Schema({ name: String });
+const User = mongoose.model('User', userSchema);
+
+// Suppose the stored document is `{ name: 'Val', legacyRole: 'admin' }`
+const user = await User.findOne({ name: 'Val' });
+user.get('legacyRole'); // 'admin'
+```
+
+Set `strictRead` to `true` to make Mongoose strip fields that aren't in your schema.
+
+```javascript
+const userSchema = new Schema({ name: String }, { strictRead: true });
+const User = mongoose.model('User', userSchema);
+
+const user = await User.findOne({ name: 'Val' });
+user.get('legacyRole'); // undefined
+```
+
+Set `strictRead` to `'throw'` to make Mongoose throw a `StrictModeError` instead.
+
+```javascript
+const userSchema = new Schema({ name: String }, { strictRead: 'throw' });
+const User = mongoose.model('User', userSchema);
+
+// Throws "StrictModeError: Field `legacyRole` is not in schema and strictRead is set to throw."
+await User.findOne({ name: 'Val' });
+```
+
+You can also set the default `strictRead` mode for all schemas.
+The schema-level option overrides the global option.
+
+```javascript
+mongoose.set('strictRead', true);
 ```
 
 ## option: toJSON {#toJSON}
@@ -1577,6 +1613,60 @@ const eventSchema = new mongoose.Schema(
   }
 );
 ```
+
+## option: defaultSort {#defaultSort}
+
+Sets the sort order for queries that don't specify a sort, so you can define a model's usual ordering once.
+`defaultSort` accepts anything that [`Query.prototype.sort()`](api/query.html#Query.prototype.sort()) accepts, except:
+
+1. `$meta` sorts like `{ score: { $meta: 'textScore' } }`, because MongoDB throws an error on `$meta` sorts for queries that don't use `$text`.
+2. Empty sorts: `{}`, `[]`, `new Map()`, whitespace-only strings, because those would translate to no sort. `defaultSort: null` or `false` is allowed to disable default sort for discriminators.
+
+```javascript
+const schema = new Schema({ name: String }, {
+  timestamps: true,
+  defaultSort: { createdAt: -1, _id: -1 }
+});
+const Item = mongoose.model('Item', schema);
+
+// Sorted by `{ createdAt: -1, _id: -1 }`
+await Item.find({ name: 'test' });
+
+// An explicit sort replaces `defaultSort` entirely, Mongoose does **not** append
+// the default as a tie-breaker. Sorted by `{ name: 1 }`.
+await Item.find().sort({ name: 1 });
+
+// Satisfies `findAndCount()`'s `sort` requirement. `limit` is still required.
+const [items, total] = await Item.findAndCount({}, null, { limit: 20 });
+
+// Call `sort(null)` or `sort({})` to run an individual query with no sort.
+await Item.find().sort(null);
+await Item.find({}, null, { sort: null });
+```
+
+Like `sort(null)`, `sort(undefined)` and `{ sort: undefined }` run the query with no sort.
+If you pass an optional sort to a query, like `{ sort: req.query.sort }`, omit the `sort` key when there is no sort to use the `defaultSort`.
+`findAndCount()` throws an error if `sort` is explicitly empty, like `{ sort: undefined }`, because pagination without a sort can return inconsistent results.
+
+`defaultSort` applies to `find()`, `findOne()`, `findOneAndUpdate()`, `findOneAndReplace()`, and `findOneAndDelete()`, including the queries that [`populate()`](populate.html) executes.
+It does not apply to `countDocuments()`, `estimatedDocumentCount()`, `distinct()`, `deleteOne()`, `deleteMany()`, `updateOne()`, `replaceOne()`, `updateMany()`, `exists()`, `bulkWrite()`, or aggregations.
+`updateOne()` and `replaceOne()` are explicitly excluded for MongoDB server compatibility: MongoDB only supports `sort` for `updateOne()` and `replaceOne()` starting in MongoDB 8.0, and older versions throw an error if `sort` is set.
+If you need `updateOne()` or `replaceOne()` to respect a sort order on MongoDB 8.0 or later, call `sort()` explicitly.
+Mongoose applies `defaultSort` after pre middleware, so middleware that calls `sort()` overrides `defaultSort`.
+You can also use `defaultSort` on a discriminator schema to override, or disable with `false` or `null`, the base schema's `defaultSort`.
+
+The ref model's `defaultSort` affects `populate()` as follows:
+
+* Populated arrays of refs, like `children: [{ type: ObjectId, ref: 'Child' }]`, keep the order of the ids stored in the array. Pass explicit `options: { sort }` to `populate()` to reorder them.
+* [Populated virtuals](populate.html#populate-virtuals) are sorted by `defaultSort`.
+* `defaultSort` determines which documents MongoDB returns when you use populate's `limit` or `perDocumentLimit` options.
+
+Mongoose skips `defaultSort` for [tailable cursors](https://www.mongodb.com/docs/manual/core/tailable-cursors/), because MongoDB does not support sorting tailable cursors.
+Mongoose also skips `defaultSort` for queries with [`$near` or `$nearSphere`](https://www.mongodb.com/docs/manual/reference/operator/query/near/) conditions, so those queries return results sorted by distance.
+
+`defaultSort` can cause performance issues for queries on non-selective filters.
+For example, without a `defaultSort`, `Model.findOne()` with no filter simply finds the first document in the collection.
+With a `defaultSort`, `Model.findOne()` with no filter needs to sort every document in the collection, which can be slow for large collections unless the `defaultSort` is covered by an index.
 
 ## With ES6 Classes {#es6-classes}
 

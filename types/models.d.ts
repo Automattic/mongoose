@@ -71,9 +71,7 @@ declare module 'mongoose' {
     PopulateOption,
     SessionOption {
     limit?: number;
-    // @deprecated, use includeResultMetadata instead
     rawResult?: boolean;
-    includeResultMetadata?: boolean;
     ordered?: boolean;
     lean?: boolean;
     throwOnValidationError?: boolean;
@@ -158,13 +156,19 @@ declare module 'mongoose' {
     MongooseBulkUpdatePerOperationOptions;
 
   export type UpdateOneModel<TSchema extends mongodb.Document = mongodb.Document> =
-    Omit<mongodb.UpdateOneModel<TSchema>, 'filter'> &
-    { filter: QueryFilter<TSchema> } &
+    Omit<mongodb.UpdateOneModel<TSchema>, 'filter' | 'update'> &
+    {
+      filter: QueryFilter<TSchema>;
+      update: UpdateQuery<TSchema> | UpdateWithAggregationPipeline;
+    } &
     MongooseBulkUpdatePerOperationOptions;
 
   export type UpdateManyModel<TSchema extends mongodb.Document = mongodb.Document> =
-    Omit<mongodb.UpdateManyModel<TSchema>, 'filter'> &
-    { filter: QueryFilter<TSchema> } &
+    Omit<mongodb.UpdateManyModel<TSchema>, 'filter' | 'update'> &
+    {
+      filter: QueryFilter<TSchema>;
+      update: UpdateQuery<TSchema> | UpdateWithAggregationPipeline;
+    } &
     MongooseBulkUpdatePerOperationOptions;
 
   export type DeleteOneModel<TSchema extends mongodb.Document = mongodb.Document> =
@@ -216,6 +220,14 @@ declare module 'mongoose' {
       ObtainSchemaGeneric<TSchema, 'TSchemaOptions'>['lean'] :
     false;
 
+  /** True only if every member of the `defaultSort` union is set, so a union like `{ name: 1 } | undefined` is false */
+  type HasDefaultSortOption<TSchema> = ObtainSchemaGeneric<TSchema, 'TSchemaOptions'> extends { defaultSort: infer DefaultSort } ?
+    [Extract<DefaultSort, false | null | undefined | ''>] extends [never] ? true : false :
+    false;
+
+  /** `Model.findAndCount()` requires `sort` unless the schema sets `defaultSort`. */
+  type FindAndCountSortOption<TSchema> = HasDefaultSortOption<TSchema> extends true ? { sort?: any } : { sort: any };
+
   /**
    * Models are fancy constructors compiled from `Schema` definitions.
    * An instance of a model is called a document.
@@ -228,7 +240,7 @@ declare module 'mongoose' {
     TVirtuals = {},
     THydratedDocumentType = HydratedDocument<TRawDocType, TVirtuals & TInstanceMethods, TQueryHelpers, TVirtuals>,
     TSchema = any,
-    TLeanResultType = TRawDocType> extends
+    TLeanResultType = Default__v<Require_id<TRawDocType>>> extends
     NodeJS.EventEmitter,
     IndexManager,
     SessionStarter {
@@ -455,7 +467,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOne',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findById<ResultDoc = THydratedDocumentType>(
       id: any,
@@ -505,7 +518,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOne',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOne<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -517,7 +531,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOne',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOne<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -529,7 +544,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOne',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOne<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -541,7 +557,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOne',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOne<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
@@ -723,6 +740,12 @@ declare module 'mongoose' {
     /** The name of the model */
     modelName: string;
 
+    /**
+     * Return the MongoDB namespace for this model as a string. The namespace is the database name,
+     * followed by '.', followed by the collection name.
+     */
+    namespace(): string;
+
     /** Populates document references. */
     populate(
       docs: Array<any>,
@@ -853,7 +876,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'find',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     find<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -865,7 +889,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'find',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     find<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -877,7 +902,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'find',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     find<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -889,14 +915,15 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'find',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     find<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
       projection: ProjectionType<TRawDocType> | null | undefined,
       options: QueryOptions<TRawDocType> & { lean: true } & mongodb.Abortable
     ): QueryWithHelpers<
-      GetLeanResultType<TRawDocType, TRawDocType[], 'find'>,
+      GetLeanResultType<TLeanResultType, TRawDocType[], 'find'>,
       ResultDoc,
       TQueryHelpers,
       TLeanResultType,
@@ -908,7 +935,7 @@ declare module 'mongoose' {
       projection: ProjectionType<TRawDocType> | null | undefined,
       options: QueryOptions<TRawDocType> & { lean: true } & mongodb.Abortable
     ): QueryWithHelpers<
-      GetLeanResultType<TRawDocType, TRawDocType[], 'find'>,
+      GetLeanResultType<TLeanResultType, TRawDocType[], 'find'>,
       THydratedDocumentType,
       TQueryHelpers,
       TLeanResultType,
@@ -956,22 +983,22 @@ declare module 'mongoose' {
     findAndCount<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
       projection: Projection,
-      options: QueryOptions<TRawDocType> & { sort: any; limit: number; lean: true } & mongodb.Abortable
+      options: QueryOptions<TRawDocType> & FindAndCountSortOption<TSchema> & { limit: number; lean: true } & mongodb.Abortable
     ): Promise<[ApplyProjection<TRawDocType, Projection>[], number]>;
     findAndCount<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
       projection: ProjectionType<TRawDocType> | null | undefined,
-      options: QueryOptions<TRawDocType> & { sort: any; limit: number; lean: true } & mongodb.Abortable
-    ): Promise<[GetLeanResultType<TRawDocType, TRawDocType[], 'find'>, number]>;
+      options: QueryOptions<TRawDocType> & FindAndCountSortOption<TSchema> & { limit: number; lean: true } & mongodb.Abortable
+    ): Promise<[GetLeanResultType<TLeanResultType, TRawDocType[], 'find'>, number]>;
     findAndCount<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
       projection: ProjectionType<TRawDocType> | null | undefined,
-      options: QueryOptions<TRawDocType> & { sort: any; limit: number; lean: false } & mongodb.Abortable
+      options: QueryOptions<TRawDocType> & FindAndCountSortOption<TSchema> & { limit: number; lean: false } & mongodb.Abortable
     ): Promise<[ResultDoc[], number]>;
     findAndCount<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
       projection: ProjectionType<TRawDocType> | null | undefined,
-      options: QueryOptions<TRawDocType> & { sort: any; limit: number } & mongodb.Abortable
+      options: QueryOptions<TRawDocType> & FindAndCountSortOption<TSchema> & { limit: number } & mongodb.Abortable
     ): Promise<[HasLeanOption<TSchema> extends true ? TLeanResultType[] : ResultDoc[], number]>;
 
     /** Creates a `findByIdAndDelete` query, filtering by the given `_id`. */
@@ -984,7 +1011,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndDelete',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findByIdAndDelete<const Projection extends ProjectionType<TRawDocType>>(
       id: mongodb.ObjectId | any,
@@ -995,7 +1023,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndDelete',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findByIdAndDelete<ResultDoc = THydratedDocumentType>(
       id: mongodb.ObjectId | any,
@@ -1065,7 +1094,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndUpdate',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findByIdAndUpdate<const Projection extends ProjectionType<TRawDocType>>(
       id: mongodb.ObjectId | any,
@@ -1077,7 +1107,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndUpdate',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findByIdAndUpdate<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
@@ -1174,7 +1205,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndDelete',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndDelete<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1185,7 +1217,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndDelete',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndDelete<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1196,7 +1229,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndDelete',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndDelete<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1207,7 +1241,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndDelete',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndDelete<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
@@ -1309,7 +1344,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndReplace',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndReplace<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1321,7 +1357,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndReplace',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndReplace<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1333,7 +1370,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndReplace',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndReplace<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1345,7 +1383,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndReplace',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndReplace<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
@@ -1479,7 +1518,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndUpdate',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndUpdate<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1491,7 +1531,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndUpdate',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndUpdate<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1503,7 +1544,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndUpdate',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndUpdate<const Projection extends ProjectionType<TRawDocType>>(
       filter: QueryFilter<TRawDocType>,
@@ -1515,7 +1557,8 @@ declare module 'mongoose' {
       TQueryHelpers,
       TLeanResultType,
       'findOneAndUpdate',
-      TInstanceMethods & TVirtuals
+      TInstanceMethods & TVirtuals,
+      ApplyProjection<TLeanResultType, Projection>
     >;
     findOneAndUpdate<ResultDoc = THydratedDocumentType>(
       filter: QueryFilter<TRawDocType>,
@@ -1546,7 +1589,7 @@ declare module 'mongoose' {
       update: UpdateQuery<TRawDocType>,
       options: QueryOptions<TRawDocType> & { lean: true }
     ): QueryWithHelpers<
-      GetLeanResultType<TRawDocType, TRawDocType, 'findOneAndUpdate'> | null,
+      GetLeanResultType<TLeanResultType, TRawDocType, 'findOneAndUpdate'> | null,
       ResultDoc,
       TQueryHelpers,
       TLeanResultType,
@@ -1558,7 +1601,7 @@ declare module 'mongoose' {
       update: UpdateQuery<TRawDocType>,
       options: QueryOptions<TRawDocType> & { lean: true }
     ): QueryWithHelpers<
-      GetLeanResultType<TRawDocType, TRawDocType, 'findOneAndUpdate'> | null,
+      GetLeanResultType<TLeanResultType, TRawDocType, 'findOneAndUpdate'> | null,
       THydratedDocumentType,
       TQueryHelpers,
       TLeanResultType,

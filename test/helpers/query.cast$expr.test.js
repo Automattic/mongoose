@@ -1,6 +1,7 @@
 'use strict';
 
-const { Schema } = require('../common').mongoose;
+const mongoose = require('../common').mongoose;
+const { Schema } = mongoose;
 const assert = require('assert');
 const cast$expr = require('../../lib/helpers/query/cast$expr');
 
@@ -102,6 +103,28 @@ describe('castexpr', function() {
     assert.deepStrictEqual(res, { $in: [{ prop: 42 }, '$docs'] });
   });
 
+  it('casts $in when the search value is an expression', function() {
+    const testSchema = new Schema({ num: Number, nums: [Number], owner: 'ObjectId', ids: ['ObjectId'] });
+
+    let res = cast$expr({ $in: ['$num', '$nums'] }, testSchema);
+    assert.deepStrictEqual(res, { $in: ['$num', '$nums'] });
+
+    res = cast$expr({ $in: ['$owner', '$ids'] }, testSchema);
+    assert.deepStrictEqual(res, { $in: ['$owner', '$ids'] });
+
+    res = cast$expr({ $in: [{ $multiply: ['$num', '2'] }, '$nums'] }, testSchema);
+    assert.deepStrictEqual(res, { $in: [{ $multiply: ['$num', 2] }, '$nums'] });
+
+    res = cast$expr({ $in: [{ $literal: '42' }, '$nums'] }, testSchema);
+    assert.deepStrictEqual(res, { $in: [{ $literal: 42 }, '$nums'] });
+
+    const Test = mongoose.model('CastExprInDocument', new Schema({ name: String }));
+    const doc = new Test({ name: 'test' });
+    res = cast$expr({ $in: [doc, '$ids'] }, testSchema);
+    assert.ok(res.$in[0] instanceof mongoose.Types.ObjectId);
+    assert.strictEqual(res.$in[0].toHexString(), doc._id.toHexString());
+  });
+
   it('casts $not (gh-11689)', function() {
     const testSchema = new Schema({ nums: [Number], docs: [new Schema({ prop: Number }, { _id: false })] });
 
@@ -156,5 +179,25 @@ describe('castexpr', function() {
         true
       ]
     });
+  });
+
+  it('casts case and then expressions in $switch branches', function() {
+    const testSchema = new Schema({ age: Number, score: Number });
+
+    const res = cast$expr({
+      $switch: {
+        branches: [{ case: { $gte: ['$age', '18'] }, then: { $multiply: ['$score', '2'] } }],
+        default: '$score'
+      }
+    }, testSchema);
+    assert.deepStrictEqual(res, {
+      $switch: {
+        branches: [{ case: { $gte: ['$age', 18] }, then: { $multiply: ['$score', 2] } }],
+        default: '$score'
+      }
+    });
+
+    const res2 = cast$expr({ $switch: { branches: [{ case: { $gte: ['$age', '18'] }, then: undefined }] } }, testSchema);
+    assert.deepStrictEqual(res2, { $switch: { branches: [{ case: { $gte: ['$age', 18] } }] } });
   });
 });

@@ -157,26 +157,6 @@ describe('model: findOneAndUpdate:', function() {
     assert.ok(up.comments[1]._id instanceof DocumentObjectId);
   });
 
-  it('preserves own __proto__ keys in update payloads without mutating the caller update (gh-16202)', async function() {
-    const Test = db.model('Test', new Schema({
-      path1: Schema.Types.Mixed
-    }));
-
-    const doc = await Test.create({ path1: {} });
-    const update = { $set: { path1: { ['__proto__']: 'abcd' } } };
-
-    const res = await Test.findOneAndUpdate(
-      { _id: doc._id },
-      update,
-      { returnDocument: 'after', cloneUpdate: false }
-    ).lean();
-
-    assert.equal(Object.prototype.hasOwnProperty.call(update.$set.path1, '__proto__'), true);
-    assert.equal(update.$set.path1.__proto__, 'abcd');
-    assert.equal(Object.prototype.hasOwnProperty.call(res.path1, '__proto__'), true);
-    assert.equal(res.path1.__proto__, 'abcd');
-  });
-
   it('does not mutate the caller update when chaining set() after findOneAndUpdate()', async function() {
     const Test = db.model('Test', new Schema({
       title: String,
@@ -1253,6 +1233,37 @@ describe('model: findOneAndUpdate:', function() {
         then(() => assert.equal(called, 0));
     });
 
+    it('validators run on mixed paths in subdocuments (gh-16707)', async function() {
+      let called = [];
+      const childSchema = new Schema({
+        name: String,
+        mixed: {
+          type: 'Mixed',
+          validate: v => { called.push(v); return false; }
+        }
+      }, { _id: false });
+      const Test = db.model('Test', new Schema({ single: childSchema, arr: [childSchema] }));
+
+      const _id = new mongoose.Types.ObjectId();
+      await Test.collection.insertOne({ _id, arr: [{ name: 'test' }] });
+      const opts = { runValidators: true };
+
+      for (const path of ['single.mixed', 'arr.0.mixed', 'arr.$.mixed']) {
+        called = [];
+        const err = await Test.findOneAndUpdate({ _id, 'arr.name': 'test' }, { $set: { [path]: { key: 'value' } } }, opts).
+          then(() => null, err => err);
+        assert.ok(err, path);
+        assert.equal(err.name, 'ValidationError', path);
+        assert.deepStrictEqual(called, [{ key: 'value' }], path);
+      }
+
+      for (const path of ['single.mixed.key', 'arr.0.mixed.key', 'arr.$.mixed.mixed']) {
+        called = [];
+        await Test.findOneAndUpdate({ _id, 'arr.name': 'test' }, { $set: { [path]: 'value' } }, opts);
+        assert.deepStrictEqual(called, [], path);
+      }
+    });
+
     it('should work with arrays (gh-3035)', async function() {
       const testSchema = new mongoose.Schema({
         id: String,
@@ -2327,6 +2338,75 @@ describe('model: findOneAndUpdate:', function() {
     assert.equal(updated.defaultField, 'some non-default value');
   });
 
+  it('does not store query operators when upserting with an empty update', async function() {
+    const schema = new Schema({
+      user: String,
+      expiresAt: { type: Date, default: () => new Date('2030-01-01') },
+      revokedAt: Date,
+      role: String
+    });
+    const Test = db.model('Test', schema);
+    const filter = {
+      user: 'test',
+      expiresAt: { $gt: new Date('2026-01-01') },
+      revokedAt: { $exists: false },
+      $or: [{ role: null }, { role: 'admin' }]
+    };
+
+    const doc = await Test.findOneAndUpdate(filter, {}, { upsert: true, returnDocument: 'after' });
+    const stored = await Test.collection.findOne({ _id: doc._id });
+    assert.deepStrictEqual(stored, {
+      _id: doc._id,
+      user: 'test',
+      expiresAt: new Date('2030-01-01'),
+      __v: 0
+    });
+
+    const found = await Test.findOneAndUpdate(filter, {}, { upsert: true, returnDocument: 'after' });
+    assert.deepStrictEqual(found._id, doc._id);
+  });
+
+  it('upserts with an empty update when the filter only has query operators', async function() {
+    const schema = new Schema({ age: Number }, { versionKey: false });
+    const Test = db.model('Test', schema);
+
+    const doc = await Test.findOneAndUpdate(
+      { age: { $gt: 18 } },
+      {},
+      { upsert: true, returnDocument: 'after' }
+    );
+    const stored = await Test.collection.findOne({});
+    assert.deepStrictEqual(stored, { _id: doc._id });
+  });
+
+  it('stores equality conditions instead of defaults when upserting with an empty update', async function() {
+    const addressSchema = new Schema({ city: String }, { _id: false });
+    const schema = new Schema({
+      address: { type: addressSchema, default: () => ({ city: 'default' }) },
+      labels: { type: Map, of: String, default: () => ({ key: 'default' }) },
+      link: { type: Schema.Types.Mixed, default: 'default' }
+    });
+    const Test = db.model('Test', schema);
+    const filter = {
+      address: { city: 'test' },
+      labels: { key: 'test' },
+      link: { $ref: 'users', $id: 1 }
+    };
+
+    const doc = await Test.findOneAndUpdate(filter, {}, { upsert: true, returnDocument: 'after' });
+    const stored = await Test.collection.findOne({ _id: doc._id });
+    assert.deepStrictEqual(stored, {
+      _id: doc._id,
+      address: { city: 'test' },
+      labels: { key: 'test' },
+      link: new mongoose.mongo.DBRef('users', 1),
+      __v: 0
+    });
+
+    const found = await Test.findOneAndUpdate(filter, {}, { upsert: true, returnDocument: 'after' });
+    assert.deepStrictEqual(found._id, doc._id);
+  });
+
   it('sets CastError path to full path (gh-14114)', async function() {
     const testSchema = new mongoose.Schema({
       id: mongoose.Schema.Types.ObjectId,
@@ -2355,6 +2435,53 @@ describe('model: findOneAndUpdate:', function() {
     assert.ok(err);
     assert.equal(err.name, 'CastError');
     assert.equal(err.path, 'accessories.0.additionals.0.k');
+  });
+
+  it('only skips update validators for paths underneath an already validated subdocument', async function() {
+    let validateNameCalls = 0;
+    let validateSubCalls = 0;
+
+    const subSchema = new Schema({
+      v: {
+        type: String,
+        validate: function() {
+          validateSubCalls++;
+          return true;
+        }
+      }
+    });
+    const listSchema = new Schema({
+      name: {
+        type: String,
+        validate: function() {
+          validateNameCalls++;
+          return true;
+        }
+      },
+      kind: { type: String, enum: ['a', 'b'] },
+      sub: subSchema,
+      items: [{ kind: { type: String, enum: ['a', 'b'] } }]
+    });
+    const Test = db.model('Test', new Schema({ lists: [listSchema] }));
+
+    const $set = {};
+    for (let i = 0; i < 10; ++i) {
+      $set['lists.' + i] = { name: 'list ' + i, kind: 'a', sub: { v: 'v' }, items: [{ kind: i === 1 ? 'invalid' : 'a' }] };
+    }
+    // `lists.10.kind` is not underneath `lists.1`, so it must still be validated
+    $set['lists.10.kind'] = 'invalid';
+
+    const err = await Test.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId() },
+      { $set },
+      { runValidators: true }
+    ).then(() => null, err => err);
+
+    assert.equal(validateNameCalls, 10);
+    assert.equal(validateSubCalls, 10);
+    assert.ok(err);
+    assert.equal(err.name, 'ValidationError');
+    assert.deepStrictEqual(Object.keys(err.errors).sort(), ['lists.1.items.0.kind', 'lists.10.kind']);
   });
 
   describe('deprecation warnings for `new` and `returnOriginal` options (gh-15972)', function() {

@@ -120,6 +120,28 @@ describe('Query', function() {
       }).select({ b: 1, d: 0, 'c.child': 1, parent1: 1, 'parent2.child1': 1 });
       assert.deepEqual(query._fields, { a: 0, c: 0, d: 0, 'parent2.child2': 0 });
     });
+
+    it('does not save defaults for paths excluded by a $elemMatch projection', async function() {
+      const orderSchema = new Schema({
+        status: { type: String, default: 'pending' },
+        items: [{ sku: String, shipped: Boolean }]
+      });
+      const Order = db.model('Order', orderSchema);
+      const { _id } = await Order.create({
+        status: 'paid',
+        items: [{ sku: 'A0', shipped: true }, { sku: 'A1', shipped: false }]
+      });
+
+      const order = await Order.findById(_id).select({ items: { $elemMatch: { shipped: false } } });
+      assert.strictEqual(order.items[0].sku, 'A1');
+      order.items[0].shipped = true;
+      await order.save();
+
+      const fromDb = await Order.findById(_id).lean();
+      assert.strictEqual(fromDb.status, 'paid');
+      assert.strictEqual(fromDb.items[0].shipped, true);
+      assert.strictEqual(fromDb.items[1].shipped, true);
+    });
   });
 
   describe('projection() (gh-7384)', function() {
@@ -730,6 +752,17 @@ describe('Query', function() {
       assert.ok(e, 'uh oh. no error was thrown');
       assert.equal(e.message, 'sort() takes at most 2 arguments');
 
+    });
+
+    it('only reads own `$meta` properties', function() {
+      const query = new Query({});
+      query.sort({ score: { $meta: 'textScore' } });
+      assert.deepStrictEqual(query.options.sort, { score: { $meta: 'textScore' } });
+
+      assert.throws(
+        () => new Query({}).sort({ score: Object.create({ $meta: 'textScore' }) }),
+        /Invalid sort value: \{ score: \[object Object\] \}/
+      );
     });
   });
 
@@ -1643,6 +1676,36 @@ describe('Query', function() {
         assert.equal(query.options.tailable, true);
         assert.equal(query.options.awaitData, true);
       });
+      it('supports passing the `awaitData` option in an object with a null prototype', function() {
+        const query = new Query({});
+        query.tailable(Object.assign(Object.create(null), { awaitData: true }));
+        assert.equal(query.options.tailable, true);
+        assert.equal(query.options.awaitData, true);
+      });
+      it('supports passing options as a class instance', function() {
+        class TailableOptions {
+          constructor() {
+            this.awaitData = true;
+          }
+        }
+        const query = new Query({});
+        query.tailable(new TailableOptions());
+        assert.equal(query.options.tailable, true);
+        assert.equal(query.options.awaitData, true);
+      });
+      it('handles objects whose prototype has no constructor', function() {
+        const query = new Query({});
+        query.tailable(Object.create(Object.create(null)));
+        assert.equal(query.options.tailable, true);
+      });
+      it('does not copy `__proto__` from options onto query options', function() {
+        const query = new Query({});
+        query.tailable(JSON.parse('{ "__proto__": { "lean": true }, "awaitData": true }'));
+        assert.strictEqual(Object.getPrototypeOf(query.options), Object.prototype);
+        assert.strictEqual(query.options.lean, undefined);
+        assert.equal(query.options.awaitData, true);
+        assert.equal(query.options.tailable, true);
+      });
     });
 
     describe('comment', function() {
@@ -1787,6 +1850,15 @@ describe('Query', function() {
       q.setOptions({ populate: [{ path: 'path1' }, { path: 'path2' }] });
       assert.deepEqual(Object.keys(q._mongooseOptions.populate),
         ['path1', 'path2']);
+    });
+
+    it('ignores `__proto__` in options', function() {
+      const q = new Query();
+      q.setOptions(JSON.parse('{ "__proto__": { "schemaLevelProjections": false, "limit": 1 }, "skip": 2 }'));
+      assert.strictEqual(Object.getPrototypeOf(q.options), Object.prototype);
+      assert.strictEqual(q._mongooseOptions.schemaLevelProjections, undefined);
+      assert.strictEqual(q.options.limit, undefined);
+      assert.strictEqual(q.options.skip, 2);
     });
   });
 
@@ -2479,6 +2551,11 @@ describe('Query', function() {
 
       let res = await Model.find().explain('queryPlanner');
       assert.ok(res.queryPlanner);
+      assert.strictEqual(res.executionStats, undefined);
+
+      res = await Model.find().explain('executionStats');
+      assert.ok(res.executionStats);
+      assert.strictEqual(res.executionStats.allPlansExecution, undefined);
 
       res = await Model.find().explain();
       assert.ok(res.queryPlanner);
@@ -2776,6 +2853,94 @@ describe('Query', function() {
     assert.strictEqual(called, 1);
   });
 
+  it('runs transforms once for findOneAndUpdate, findOneAndReplace and findOneAndDelete (gh-16770)', async function() {
+    const Model = db.model('Test', new Schema({ name: String }));
+    const doc = await Model.create({ name: 'test' });
+
+    const calls = [];
+    const transform = res => {
+      calls.push(res);
+      return res;
+    };
+
+    let res = await Model.findOneAndUpdate({ _id: doc._id }, { name: 'updated' }, { returnDocument: 'after' }).transform(transform);
+    assert.strictEqual(calls.length, 1);
+    assert.ok(calls[0] instanceof Model);
+    assert.equal(res.name, 'updated');
+
+    res = await Model.findOneAndReplace({ _id: doc._id }, { name: 'replaced' }, { returnDocument: 'after' }).transform(transform);
+    assert.strictEqual(calls.length, 2);
+    assert.ok(calls[1] instanceof Model);
+    assert.equal(res.name, 'replaced');
+
+    res = await Model.findOneAndDelete({ _id: doc._id }).transform(transform);
+    assert.strictEqual(calls.length, 3);
+    assert.ok(calls[2] instanceof Model);
+    assert.equal(res.name, 'replaced');
+  });
+
+  describe('transform with findOneAndUpdate, findOneAndReplace and findOneAndDelete (gh-16770)', function() {
+    it('supports a transform that changes the result type', async function() {
+      // Arrange
+      const { User, user } = await createTestContext();
+      const userId = user._id.toString();
+
+      // Act
+      const usersById = await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }, { returnDocument: 'after' })
+        .transform(res => new Map([[res._id.toString(), res]]));
+
+      // Assert
+      assert.ok(usersById instanceof Map);
+      assert.deepStrictEqual([...usersById.keys()], [userId]);
+      assert.ok(usersById.get(userId) instanceof User);
+      assert.strictEqual(usersById.get(userId).name, 'Jane');
+    });
+
+    it('calls the transform once with the lean result', async function() {
+      // Arrange
+      const { User, user, transform, getTransformArgs } = await createTestContext();
+
+      // Act
+      await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }).lean().transform(transform);
+      await User.findOneAndReplace({ _id: user._id }, { name: 'Jack' }).lean().transform(transform);
+      await User.findOneAndDelete({ _id: user._id }).lean().transform(transform);
+
+      // Assert
+      const transformArgs = getTransformArgs();
+      assert.deepStrictEqual(transformArgs.map(res => res.name), ['John', 'Jane', 'Jack']);
+      assert.ok(transformArgs.every(res => !(res instanceof User)));
+    });
+
+    it('calls the transform once with the hydrated result if `includeResultMetadata` is set', async function() {
+      // Arrange
+      const { User, user, transform, getTransformArgs } = await createTestContext();
+      const options = { includeResultMetadata: true };
+
+      // Act
+      await User.findOneAndUpdate({ _id: user._id }, { name: 'Jane' }, options).transform(transform);
+      await User.findOneAndReplace({ _id: user._id }, { name: 'Jack' }, options).transform(transform);
+      await User.findOneAndDelete({ _id: user._id }, options).transform(transform);
+
+      // Assert
+      const transformArgs = getTransformArgs();
+      assert.deepStrictEqual(transformArgs.map(res => res.value.name), ['John', 'Jane', 'Jack']);
+      assert.ok(transformArgs.every(res => res.value instanceof User));
+    });
+
+    async function createTestContext() {
+      const User = db.model('User', new Schema({ name: String }));
+      const user = await User.create({ name: 'John' });
+
+      const transformArgs = [];
+      const transform = res => {
+        transformArgs.push(res);
+        return res;
+      };
+
+      return { User, user, transform, getTransformArgs: () => transformArgs };
+    }
+  });
+
   it('transform with for/await and cursor', async function() {
     const Model = db.model('Test', new Schema({ name: String }));
 
@@ -3052,6 +3217,20 @@ describe('Query', function() {
 
       assert.deepEqual(query.getPopulatedPaths(),
         ['level1', 'level1.level2', 'level1.level2.level3']);
+    });
+  });
+
+  describe('merging updates', function() {
+
+    it('treats `$__` in filters and updates as plain data', function() {
+      const Test = db.model('Test', new Schema({ name: String, mixed: {} }));
+
+      const q1 = Test.find().merge(JSON.parse('{"$__":1,"name":"test"}'));
+      assert.deepStrictEqual(q1.getFilter(), { $__: 1, name: 'test' });
+
+      const q2 = Test.updateOne({}, JSON.parse('{"$set":{"mixed":{"$__":1}}}'));
+      q2._castUpdate(q2._update);
+      assert.deepStrictEqual(q2.getUpdate(), { $set: { mixed: { $__: 1 } } });
     });
   });
 
@@ -3380,14 +3559,14 @@ describe('Query', function() {
   it('maxTimeMS() (gh-7254)', async function() {
     const Model = db.model('Test', new Schema({}));
 
-
     await Model.create({});
 
-    const res = await Model.find({ $where: 'sleep(1000) || true' }).
+    const err = await Model.find({ $where: 'sleep(1000) || true' }).
       maxTimeMS(10).
       then(() => null, err => err);
-    assert.ok(res);
-    assert.ok(res.message.indexOf('time limit') !== -1, res.message);
+    assert.ok(err);
+    assert.equal(err.code, 50);
+    assert.equal(err.codeName, 'MaxTimeMSExpired');
   });
 
   it('connection-level maxTimeMS() (gh-4066)', async function() {
@@ -3668,6 +3847,21 @@ describe('Query', function() {
       assert.strictEqual(called, 1);
       assert.equal(res.length, 2);
       assert.deepEqual(res.map(doc => doc.name).sort(), ['Jean-Luc Picard', 'Will Riker']);
+    });
+
+    it('does not share mongoose options or nested populate options with the original', async function() {
+      const Publisher = db.model('Publisher', new Schema({ name: String }));
+      const Author = db.model('Author', new Schema({ name: String, publisher: { type: 'ObjectId', ref: 'Publisher' } }));
+      const Article = db.model('Article', new Schema({ author: { type: 'ObjectId', ref: 'Author' } }));
+      const publisher = await Publisher.create({ name: 'Acme Books' });
+      const author = await Author.create({ name: 'Alice', publisher: publisher._id });
+      await Article.create({ author: author._id });
+      const query = Article.find().populate({ path: 'author', populate: { path: 'publisher' } });
+
+      await query.clone().lean();
+      const articles = await query;
+
+      assert.ok(articles[0].author.publisher instanceof mongoose.Document);
     });
   });
 
@@ -3954,6 +4148,23 @@ describe('Query', function() {
     assert.strictEqual(doc.password, undefined);
   });
 
+  it('sanitizeProjection ignores `prototype` and `constructor` keys in projections', async function() {
+    const Test = db.model('Test', Schema({ name: String, password: { type: String, select: false } }));
+    await Test.create({ name: 'test', password: 'secret' });
+
+    let q = Test.findOne({}, JSON.parse('{"prototype":1}')).setOptions({ sanitizeProjection: true });
+    let doc = await q;
+    assert.deepStrictEqual(q._fields, { password: 0 });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.password, undefined);
+
+    q = Test.findOne().select(JSON.parse('{"constructor":1}')).setOptions({ sanitizeProjection: true });
+    doc = await q;
+    assert.deepStrictEqual(q._fields, { password: 0 });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.password, undefined);
+  });
+
   it('sanitizeFilter option (gh-3944)', function() {
     const MySchema = Schema({ username: String, pwd: String });
     const Test = db.model('Test', MySchema);
@@ -3975,6 +4186,36 @@ describe('Query', function() {
     assert.deepEqual(q._conditions, { username: 'val', pwd: { $gt: null } });
   });
 
+  it('sanitizeFilter rejects top-level operators like $_internalSchemaXor and $comment', async function() {
+    const Test = db.model('Test', Schema({ username: String, pwd: String }));
+    await Test.create({ username: 'val', pwd: 'my secret' });
+
+    await assert.rejects(
+      Test.findOne({
+        username: 'val',
+        $_internalSchemaXor: [{ pwd: { $regex: '^my' } }, { $alwaysFalse: 1 }]
+      }).setOptions({ sanitizeFilter: true }),
+      /\$_internalSchemaXor is not allowed with sanitizeFilter/
+    );
+    await assert.rejects(
+      Test.findOne({
+        $or: [{ $_internalSchemaXor: [{ pwd: { $regex: '^my' } }, { $alwaysFalse: 1 }] }]
+      }).setOptions({ sanitizeFilter: true }),
+      /\$_internalSchemaXor is not allowed with sanitizeFilter/
+    );
+
+    await assert.rejects(
+      Test.findOne({ username: 'val', $comment: 'test' }).setOptions({ sanitizeFilter: true }),
+      /\$comment is not allowed with sanitizeFilter/
+    );
+
+    // `comment()` sets the comment outside of the filter, so `sanitizeFilter` allows it
+    const doc = await Test.findOne({ $or: [{ username: 'val' }] }).
+      comment('test').
+      setOptions({ sanitizeFilter: true });
+    assert.equal(doc.pwd, 'my secret');
+  });
+
   it('sanitizeFilter disables implicit $in (gh-14657)', function() {
     const schema = new mongoose.Schema({
       name: {
@@ -3987,6 +4228,80 @@ describe('Query', function() {
     q._castConditions();
     assert.ok(q.error());
     assert.equal(q.error().name, 'CastError');
+  });
+
+  it('applies the sanitizeFilter connection option to query operations', async function() {
+    const conn = await start({ sanitizeFilter: true }).asPromise();
+    try {
+      const Test = conn.model('SanitizeFilterConnection', new Schema({ username: String, pwd: String }));
+      await Test.create({ username: 'val', pwd: 'my secret' });
+      assert.strictEqual(conn.get('sanitizeFilter'), true);
+
+      const operations = {
+        find: filter => Test.find(filter),
+        findOne: filter => Test.findOne(filter).lean(),
+        countDocuments: filter => Test.countDocuments(filter),
+        distinct: filter => Test.distinct('username', filter),
+        updateOne: filter => Test.updateOne(filter, { pwd: 'changed' }),
+        updateMany: filter => Test.updateMany(filter, { pwd: 'changed' }),
+        replaceOne: filter => Test.replaceOne(filter, { username: 'changed' }),
+        findOneAndUpdate: filter => Test.findOneAndUpdate(filter, { pwd: 'changed' }),
+        findOneAndReplace: filter => Test.findOneAndReplace(filter, { username: 'changed' }),
+        findOneAndDelete: filter => Test.findOneAndDelete(filter),
+        deleteOne: filter => Test.deleteOne(filter),
+        deleteMany: filter => Test.deleteMany(filter),
+        cursor: filter => Test.find(filter).cursor().next()
+      };
+
+      for (const [name, operation] of Object.entries(operations)) {
+        for (const pwd of [{ $ne: null }, ['my secret']]) {
+          await assert.rejects(
+            async() => operation({ username: 'val', pwd }),
+            { name: 'CastError', path: 'pwd' },
+            name
+          );
+        }
+      }
+
+      const doc = await Test.findOne({ username: 'val', pwd: mongoose.trusted({ $ne: null }) });
+      assert.strictEqual(doc.pwd, 'my secret');
+      await assert.rejects(
+        Test.findOne({ $expr: { $eq: [1, 1] } }),
+        /\$expr is not allowed with sanitizeFilter/
+      );
+
+      // A useDb() connection inherits the connection's sanitization config.
+      const child = conn.useDb(conn.name);
+      const ChildTest = child.model('SanitizeFilterConnection', Test.schema);
+      await assert.rejects(ChildTest.findOne({ pwd: { $ne: null } }), { name: 'CastError' });
+
+      conn.set('sanitizeFilter', false);
+      assert.ok(await Test.findOne({ pwd: { $ne: null } }));
+      conn.set('sanitizeFilter', true);
+      await assert.rejects(
+        Test.findOne({ pwd: { $ne: null } }).setOptions({ sanitizeFilter: false }),
+        { name: 'CastError' }
+      );
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it('sanitizeFilter respects an explicit false connection option over global and query options', async function() {
+    const m = new mongoose.Mongoose();
+    m.set('sanitizeFilter', true);
+    const conn = await m.createConnection(start.uri, { sanitizeFilter: false }).asPromise();
+    try {
+      const Test = conn.model('Test', new Schema({ name: String }));
+      for (const name of [{ $ne: null }, ['foobar']]) {
+        const q = Test.find({ name }).setOptions({ sanitizeFilter: true });
+        q._castConditions();
+        assert.ifError(q.error());
+        assert.deepEqual(q.getFilter(), { name: Array.isArray(name) ? { $in: name } : name });
+      }
+    } finally {
+      await conn.close();
+    }
   });
 
   it('should not error when $not is used with $size (gh-10716)', async function() {
@@ -4138,6 +4453,59 @@ describe('Query', function() {
       name: 'test',
       user: { name: 'John Smith' }
     });
+  });
+
+  it('applies a lean transform to documents and subdocuments on find() with populate (gh-16798)', async function() {
+    const Test = db.model('Test', Schema({
+      name: String,
+      user: { type: mongoose.Types.ObjectId, ref: 'User' },
+      chapters: [Schema({ name: String })]
+    }));
+    const User = db.model('User', Schema({ name: String }));
+
+    const user = await User.create({ name: 'John Smith' });
+    await Test.create({ name: 'test', user, chapters: [{ name: 'Chapter 1' }] });
+
+    const transform = doc => {
+      doc.id = doc._id.toString();
+    };
+    const [doc] = await Test.find().populate('user').lean({ transform });
+
+    assert.strictEqual(doc.id, doc._id.toString());
+    assert.strictEqual(doc.chapters[0].id, doc.chapters[0]._id.toString());
+    assert.strictEqual(doc.user.id, user._id.toString());
+  });
+
+  it('applies a lean transform exactly once to each deeply nested subdocument', async function() {
+    const leafSchema = Schema({ name: String });
+    const Test = db.model('Test', Schema({
+      name: String,
+      items: [Schema({ name: String, leaves: [leafSchema] })],
+      child: Schema({ name: String, leaf: leafSchema })
+    }));
+    await Test.create({
+      name: 'top',
+      items: [
+        { name: 'item1', leaves: [{ name: 'leaf1' }, { name: 'leaf2' }] },
+        { name: 'item2', leaves: [{ name: 'leaf3' }] }
+      ],
+      child: { name: 'child', leaf: { name: 'leaf4' } }
+    });
+    const expected = ['child', 'item1', 'item2', 'leaf1', 'leaf2', 'leaf3', 'leaf4', 'top'];
+
+    let names = [];
+    const transform = doc => { names.push(doc.name); };
+
+    await Test.find().lean({ transform });
+    assert.deepStrictEqual(names.sort(), expected);
+
+    names = [];
+    await Test.findOne().lean({ transform });
+    assert.deepStrictEqual(names.sort(), expected);
+
+    names = [];
+    await Test.find().lean({ transform }).cursor().next();
+    assert.deepStrictEqual(names.sort(), expected);
   });
 
   it('skips applying default projections over slice projections (gh-11940)', async function() {
@@ -5059,50 +5427,67 @@ describe('Query', function() {
   });
 
   it('propagates readPreference to populate options if read() is called after populate() (gh-15553)', async function() {
-    const schema = new Schema({ name: String, age: Number, friends: [{ type: 'ObjectId', ref: 'Person' }] });
-    const Person = db.model('Person', schema);
+    const { Person, calls } = await createPopulateReadContext();
 
     let query = Person.find({}).populate('friends');
     query.read('secondaryPreferred');
     await query.exec();
-    assert.strictEqual(query._mongooseOptions.populate.friends.options.readPreference.mode, 'secondaryPreferred');
+    assert.strictEqual(calls.pop().readPreference.mode, 'secondaryPreferred');
 
     query = Person.find({}).read('secondary').populate('friends');
     query.read('secondaryPreferred');
     await query.exec();
-    assert.strictEqual(query._mongooseOptions.populate.friends.options.readPreference.mode, 'secondaryPreferred');
+    assert.strictEqual(calls.pop().readPreference.mode, 'secondaryPreferred');
 
     query = Person.find({}).read('secondaryPreferred').populate('friends');
     await query.exec();
-    assert.strictEqual(query._mongooseOptions.populate.friends.options.readPreference.mode, 'secondaryPreferred');
+    assert.strictEqual(calls.pop().readPreference.mode, 'secondaryPreferred');
 
     query = Person.find({}).read('primaryPreferred').populate({ path: 'friends', options: { readPreference: 'secondaryPreferred' } });
     await query.exec();
-    assert.strictEqual(query._mongooseOptions.populate.friends.options.readPreference, 'secondaryPreferred');
+    assert.strictEqual(calls.pop().readPreference, 'secondaryPreferred');
   });
 
   it('propagates readConcern to populate options if readConcern() is called after populate() (gh-15553)', async function() {
-    const schema = new Schema({ name: String, age: Number, friends: [{ type: 'ObjectId', ref: 'Person' }] });
-    const Person = db.model('Person', schema);
+    const { Person, calls } = await createPopulateReadContext();
 
     let query = Person.find({}).populate('friends');
     query.readConcern('majority');
     await query.exec();
-    assert.strictEqual(query._mongooseOptions.populate.friends.options.readConcern.level, 'majority');
+    assert.strictEqual(calls.pop().readConcern.level, 'majority');
 
     query = Person.find({}).readConcern('local').populate('friends');
     query.readConcern('majority');
     await query.exec();
-    assert.strictEqual(query._mongooseOptions.populate.friends.options.readConcern.level, 'majority');
+    assert.strictEqual(calls.pop().readConcern.level, 'majority');
 
     query = Person.find({}).readConcern('majority').populate('friends');
     await query.exec();
-    assert.strictEqual(query._mongooseOptions.populate.friends.options.readConcern.level, 'majority');
+    assert.strictEqual(calls.pop().readConcern.level, 'majority');
 
     query = Person.find({}).readConcern('majority').populate({ path: 'friends', options: { readConcern: 'local' } });
     await query.exec();
-    assert.strictEqual(query._mongooseOptions.populate.friends.options.readConcern, 'local');
+    assert.strictEqual(calls.pop().readConcern, 'local');
   });
+
+  async function createPopulateReadContext() {
+    const Friend = db.model('Friend', new Schema({ name: String }));
+    const Person = db.model('Person', new Schema({ friends: [{ type: 'ObjectId', ref: 'Friend' }] }));
+    const friend = await Friend.create({ name: 'Alice' });
+    await Person.create({ friends: [friend._id] });
+    const calls = [];
+    // Record Mongoose options, then read fixtures from primary to avoid replication lag.
+    const find = Friend.collection.find;
+    Friend.collection.find = function(filter, options) {
+      calls.push(options);
+      return find.call(this, filter, { ...options, readPreference: 'primary' });
+    };
+    const findPerson = Person.collection.find;
+    Person.collection.find = function(filter, options) {
+      return findPerson.call(this, filter, { ...options, readPreference: 'primary' });
+    };
+    return { Person, calls };
+  }
 
   it('does not error out if strict "throw" and db document has extra fields', async function() {
     const schema = new Schema({
@@ -5573,6 +5958,32 @@ describe('Query', function() {
         );
       });
 
+      it('throws error for filters that match every document when requireFilter is true', async function() {
+        await assert.rejects(
+          Person.deleteMany({ $comment: 'test' }, { requireFilter: true }),
+          /Empty or invalid filter not allowed with requireFilter enabled/
+        );
+        await assert.rejects(
+          Person.deleteMany({ $alwaysTrue: 1 }, { requireFilter: true }).setOptions({ strictQuery: true }),
+          /Empty or invalid filter not allowed with requireFilter enabled/
+        );
+        await assert.rejects(
+          Person.deleteMany({ $and: [{ $comment: 'test' }] }, { requireFilter: true }),
+          /Empty or invalid filter not allowed with requireFilter enabled/
+        );
+        await assert.rejects(
+          Person.deleteMany({ $or: [{ name: 'Alice' }, { $alwaysTrue: 1 }] }, { requireFilter: true }),
+          /Empty or invalid filter not allowed with requireFilter enabled/
+        );
+        assert.strictEqual(await Person.countDocuments(), 2);
+      });
+
+      it('deletes with field filter and empty $and when requireFilter is true', async function() {
+        const result = await Person.deleteMany({ name: 'Alice', $and: [{}] }, { requireFilter: true });
+        assert.strictEqual(result.deletedCount, 1);
+        assert.strictEqual(await Person.countDocuments(), 1);
+      });
+
       it('deletes with non-empty filter when requireFilter is true', async function() {
         const result = await Person.deleteMany(
           { name: { $in: ['Alice', 'Bob'] } },
@@ -5592,6 +6003,59 @@ describe('Query', function() {
         const count = await Person.countDocuments();
         assert.strictEqual(count, 0);
       });
+    });
+  });
+
+  describe('schema-level select with nested schemas', function() {
+    it('applies select options from nested schemas', function() {
+      const childSchema = new Schema({ name: String, secret: { type: String, select: false } }, { _id: false });
+      const Test = db.model('Test', new Schema({ title: String, children: [childSchema] }));
+
+      const query = Test.find();
+      query._applyPaths();
+      assert.deepStrictEqual(query._fields, { 'children.secret': 0 });
+    });
+
+    it('projects in embedded discriminator keys added after the model is compiled', function() {
+      const eventSchema = new Schema({ message: String }, { discriminatorKey: 'kind', _id: false });
+      const Test = db.model('Test', new Schema({ name: String, events: [eventSchema] }));
+      let query = Test.find().select({ 'events.message': 1 });
+      query._applyPaths();
+      assert.deepStrictEqual(query._fields, { 'events.message': 1 });
+
+      Test.schema.path('events').discriminator('Clicked', new Schema({ element: String }, { _id: false }));
+
+      query = Test.find().select({ 'events.message': 1 });
+      query._applyPaths();
+      assert.deepStrictEqual(query._fields, { 'events.message': 1, 'events.kind': 1 });
+    });
+
+    it('projects in nested embedded discriminator keys added after the schema is created', function() {
+      const eventSchema = new Schema({ message: String }, { discriminatorKey: 'kind', _id: false });
+      const shapeSchema = new Schema({ name: String }, { discriminatorKey: 'kind', _id: false });
+      const testSchema = new Schema({
+        outer: new Schema({ events: [eventSchema], shape: shapeSchema }, { _id: false })
+      });
+      testSchema.path('outer').schema.path('events').discriminator('Clicked', new Schema({ element: String }, { _id: false }));
+      testSchema.path('outer').schema.path('shape').discriminator('Circle', new Schema({ radius: Number }, { _id: false }));
+
+      const Test = db.model('Test', testSchema);
+      let query = Test.find().select({ 'outer.events.message': 1, 'outer.shape.name': 1 });
+      query._applyPaths();
+      assert.deepStrictEqual(query._fields, {
+        'outer.events.message': 1,
+        'outer.shape.name': 1,
+        'outer.events.kind': 1,
+        'outer.shape.kind': 1
+      });
+
+      query = Test.find().select({ 'outer.events.message': 1 });
+      query._applyPaths();
+      assert.deepStrictEqual(query._fields, { 'outer.events.message': 1, 'outer.events.kind': 1 });
+
+      query = Test.find().select({ 'outer.shape.name': 1 });
+      query._applyPaths();
+      assert.deepStrictEqual(query._fields, { 'outer.shape.name': 1, 'outer.shape.kind': 1 });
     });
   });
 });

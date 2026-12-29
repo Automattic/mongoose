@@ -4759,6 +4759,36 @@ describe('Model', function() {
         assert.strictEqual(r2.testArray[0].nonexistentProp, undefined);
       });
 
+      it('casts array filters in updateOne and updateMany', async function() {
+        const Test = db.model('Test', new mongoose.Schema({
+          items: [{ qty: Number, at: Date }]
+        }));
+        const doc = await Test.create({
+          items: [{ qty: 1, at: new Date('2020-06-01') }, { qty: 2, at: new Date('2021-06-01') }]
+        });
+
+        const res = await Test.bulkWrite([
+          {
+            updateOne: {
+              filter: { _id: doc._id },
+              update: { $set: { 'items.$[item].qty': 10 } },
+              arrayFilters: [{ 'item._id': doc.items[0]._id.toHexString() }]
+            }
+          },
+          {
+            updateMany: {
+              filter: { _id: doc._id },
+              update: { $inc: { 'items.$[item].qty': 5 } },
+              arrayFilters: [{ 'item.qty': '2', 'item.at': { $gte: '2021-01-01' } }]
+            }
+          }
+        ]);
+
+        assert.equal(res.modifiedCount, 2);
+        const fromDb = await Test.findById(doc._id).lean();
+        assert.deepStrictEqual(fromDb.items.map(item => item.qty), [10, 7]);
+      });
+
       it('handles overwriteDiscriminatorKey (gh-15218) (gh-15040)', async function() {
         const dSchema1 = new mongoose.Schema({
           field1: String
@@ -6780,6 +6810,10 @@ describe('Model', function() {
     assert.ok(res instanceof Dog);
     assert.strictEqual(res.breed, 'Chorkie');
 
+    await Animal.create({ name: 'Tom' });
+    await Dog.bulkWrite([{ deleteMany: { filter: {} } }]);
+    const remaining = await Animal.find().lean();
+    assert.deepStrictEqual(remaining.map(doc => doc.name), ['Tom']);
   });
 
   it('bulkWrite skips defaults based on global setDefaultsOnInsert (gh-13823)', async function() {
@@ -8842,7 +8876,18 @@ describe('Model', function() {
     let indexes = await Test.collection.listIndexes().toArray();
     assert.strictEqual(indexes.length, 2);
     assert.deepEqual(indexes[1].key, { name: 1 });
-    assert.equal(indexes[1].collation, undefined);
+    // `indexes[1].collation` will be `undefined` in MongoDB server 8.x
+    // but will be `{ locale: 'simple' }` in MongoDB server 9.x.
+    // This test does not switch on the MongoDB server version because
+    // `{ locale: 'simple' }` is the default collation behavior in all
+    // supported versions of MongoDB server, so even if the server starts
+    // reporting `{ locale: 'simple' }` in MongoDB server 8, that
+    // is still correct for the purposes of this test.
+    if (indexes[1].collation) {
+      assert.deepEqual(indexes[1].collation, { locale: 'simple' });
+    } else {
+      assert.equal(indexes[1].collation, undefined);
+    }
 
     db.deleteModel(/Test/);
     testSchema = new Schema(
@@ -9333,6 +9378,53 @@ describe('Model', function() {
     assert.equal(doc.toObject().myVirtual, 'Hello from myVirtual');
   });
 
+  it('applies changes to defaults, transforms, and select when recompiling', function() {
+    const childSchema = new Schema({ status: String });
+    const schema = new Schema({ name: String, secret: String, children: [childSchema] });
+    const TestModel = db.model('Test', schema);
+    new TestModel({ children: [{}] }).toObject();
+
+    schema.path('name').default('test');
+    schema.path('name').transform(v => v.toUpperCase());
+    schema.path('secret').select(false);
+    childSchema.path('status').default('active');
+    TestModel.recompileSchema();
+
+    const doc = new TestModel({ children: [{}] });
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.toObject().name, 'TEST');
+    assert.strictEqual(doc.children[0].status, 'active');
+
+    const query = TestModel.find();
+    query._applyPaths();
+    assert.deepStrictEqual(query._fields, { secret: 0 });
+  });
+
+  it('removing a path with a transform and recompiling does not crash toObject()', function() {
+    const schema = new Schema({ name: { type: String, transform: v => v.toUpperCase() }, age: Number });
+    const TestModel = db.model('Test', schema);
+    new TestModel({ name: 'test' }).toObject();
+
+    schema.remove('name');
+    TestModel.recompileSchema();
+
+    assert.strictEqual(new TestModel({ age: 30 }).toObject().age, 30);
+  });
+
+  it('projects nested discriminator key after recompiling with a new embedded discriminator', function() {
+    const eventSchema = new Schema({ message: String }, { discriminatorKey: 'kind', _id: false });
+    const TestModel = db.model('Test', new Schema({
+      outer: new Schema({ events: [eventSchema] })
+    }));
+
+    eventSchema.discriminator('Clicked', new Schema({ element: String }, { _id: false }));
+    TestModel.recompileSchema();
+
+    const query = TestModel.find().select({ 'outer.events.message': 1 });
+    query._applyPaths();
+    assert.deepStrictEqual(query._fields, { 'outer.events.message': 1, 'outer.events.kind': 1 });
+  });
+
   it('supports recompiling model with new discriminators (gh-14444) (gh-14296)', function() {
     // Define discriminated schema
     const decoratorSchema = new Schema({
@@ -9608,6 +9700,35 @@ describe('Model', function() {
       assert.equal(res.members[1].lowercase, 'steve');
     });
 
+    it('handles virtuals in subdocuments inside maps', async function() {
+      const userSchema = new Schema({
+        name: String
+      });
+      userSchema.virtual('uppercase').get(function() {
+        return this.name.toUpperCase();
+      });
+      const teamSchema = new Schema({
+        users: { type: Map, of: userSchema }
+      });
+      const groupSchema = new Schema({
+        leaders: { type: Map, of: userSchema },
+        nested: { leaders: { type: Map, of: userSchema } },
+        teams: [teamSchema]
+      });
+      const Group = db.model('Group', groupSchema);
+
+      const res = Group.applyVirtuals({
+        leaders: { main: { name: 'Bill' } },
+        nested: { leaders: new Map([['main', { name: 'John' }]]) },
+        teams: [{ users: { a: { name: 'Steve' } } }, {}, { users: { b: null } }]
+      });
+      assert.strictEqual(res.leaders.main.uppercase, 'BILL');
+      assert.strictEqual(res.nested.leaders.get('main').uppercase, 'JOHN');
+      assert.strictEqual(res.teams[0].users.a.uppercase, 'STEVE');
+      assert.strictEqual(res.teams[1].users, undefined);
+      assert.strictEqual(res.teams[2].users.b, null);
+    });
+
     it('handles virtuals on nested paths', async function() {
       const userSchema = new Schema({
         name: {
@@ -9711,6 +9832,26 @@ describe('Model', function() {
       assert.strictEqual(res.name.last, 'Gates');
       assert.strictEqual(res.fullName, 'Bill Gates');
       assert.strictEqual(res.friend, null);
+    });
+
+    it('handles a nested path that is null', async function() {
+      const userSchema = new Schema({
+        name: { first: String, last: String }
+      });
+      userSchema.virtual('name.full').get(function() {
+        return this.name?.first == null ? null : this.name.first + ' ' + this.name.last;
+      });
+      const User = db.model('User', userSchema);
+
+      const doc = User.hydrate({ name: null });
+      assert.deepStrictEqual(doc.toObject({ virtuals: true }).name, { full: null });
+
+      assert.deepStrictEqual(User.applyVirtuals({ name: null }).name, { full: null });
+      assert.deepStrictEqual(User.applyVirtuals({}).name, { full: null });
+      assert.deepStrictEqual(
+        User.applyVirtuals({ name: { first: 'Bill', last: 'Gates' } }).name,
+        { first: 'Bill', last: 'Gates', full: 'Bill Gates' }
+      );
     });
   });
 

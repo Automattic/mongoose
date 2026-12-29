@@ -1,3 +1,284 @@
+9.13.7 / 2026-12-27
+===================
+ * fix(document): track changes to the first subdocument added in a pre('save') hook #16943 [qiushi-dev](https://github.com/qiushi-dev)
+ * perf(query): avoid copying filter into $setDefaultsOnInsert - not necessary since MongoDB 5 #16954
+ * fix(cursor): remove abort listener when eachAsync() is done #16964 [adiig7](https://github.com/adiig7)
+ * fix(cursor): close cursor when leaving a for await loop early #16963 #16962 [adiig7](https://github.com/adiig7)
+ * fix(aggregate): filter by discriminator key when using aggregation cursor #16844 [akashdeep62992-star](https://github.com/akashdeep62992-star)
+ * fix(cursor): apply lean transform and versionKey options #16848 [rafay247](https://github.com/rafay247)
+ * fix(document): apply getters to map values in toObject({ getters: true }) #16870 #16869 [Dhruv-Sh-git](https://github.com/Dhruv-Sh-git)
+ * fix(query): keep nested object updates on embedded discriminators #16866 [RadmehrVafadar](https://github.com/RadmehrVafadar)
+ * fix(update): keep $pull conditions on paths not in the schema with strictQuery: true #16945 [PedroHenrique0713](https://github.com/PedroHenrique0713)
+ * fix(update): run update validators on the values of a map that is set as a whole #16933 #16932 [zeeshanalico](https://github.com/zeeshanalico)
+ * fix(query): avoid storing query operators when upserting with an empty update #16912 [clean99](https://github.com/clean99)
+ * fix(schema): apply excludeIndexes to embedded discriminators #16907 #16906 [zeeshanalico](https://github.com/zeeshanalico)
+ * fix(cursor): report errors thrown by map() and transform functions #16903 [AhmetHakanGumus](https://github.com/AhmetHakanGumus)
+ * fix(update): don't overwrite single-element $all filter value with default on upsert #16914 #16913 [batuhan-demir](https://github.com/batuhan-demir)
+ * fix(model): apply virtuals to subdocuments in maps in applyVirtuals() #16935 [PettingFishV](https://github.com/PettingFishV)
+ * fix(update): skip defaults on $rename targets when upserting #16918 #16917 [batuhan-demir](https://github.com/batuhan-demir)
+ * fix(schema): don't require conditionally required paths with a message in toJSONSchema() #16923 #16922 [ashokram-si](https://github.com/ashokram-si)
+ * docs: use the permissive model in the strict mode example #16845 [Alind1007](https://github.com/Alind1007)
+ * docs(typescript): narrow nullable references in populate examples #16867 #12664 [Mevinb](https://github.com/Mevinb)
+ * docs(types): correct auth.username in ConnectOptions comment #16884
+
+9.13.6 / 2026-12-15
+===================
+ * perf(document): avoid exponential recursion in isDirectModified() for deeply nested paths #16832 #16827 [mayur-dhavan](https://github.com/mayur-dhavan)
+ * perf: faster isPOJO check, avoid requiring POJO for certain option calls where generic object is a better check #16842
+ * fix(setDefaultsOnInsert): apply sibling defaults for dotted filter paths #16835 #16834 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix: handle $and, $or, $nor, $_internalSchemaXor + $in in setDefaultsOnInsert filter handling #16843 #16835
+ * fix(query): don't treat _id: 1 as inclusive projection, handle _id: 1 with $elemMatch and minus paths #16825 #16804
+ * fix(schema): support $gt/$gte/$lt/$lte and inherit query conditional handlers on UUID #16830 [vincentKiee](https://github.com/vincentKiee)
+ * fix(populate): throw readable error when inclusive projection leaves out refPath #16826 [lumpen-mya](https://github.com/lumpen-mya)
+ * fix(connection): record model lookup failures in bulkWrite results #16807 #16806 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix(model): keep _id in hydrate() projections like MongoDB does #16803 [yuyongyan29-dev](https://github.com/yuyongyan29-dev)
+ * chore: use github vulnerability reporting and include scope to reduce false positive reports #16841 [katzj](https://github.com/katzj)
+ * docs(schematypes): fix shadowed Number in alias example and UUID example for Mongoose 9 [imeerkhurram](https://github.com/imeerkhurram)
+ * docs: make the id getter examples runnable together #16838 [Alind1007](https://github.com/Alind1007)
+
+8.24.15 / 2026-12-15
+====================
+ * perf(document): avoid exponential recursion in isDirectModified() for deeply nested paths #16832 #16827 [mayur-dhavan](https://github.com/mayur-dhavan)
+ * perf(subdocument): check isNew before isDirectModified() in markModified() #16828 #16827 #16743 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+
+8.24.14 / 2026-12-14
+====================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just `__proto__`
+
+9.13.5 / 2026-12-14
+===================
+ * fix: do not convert plain objects with spoofed RegExp constructor name
+ * fix(query): strip all special properties from projection not just __proto__
+
+9.13.4 / 2026-12-09
+===================
+ * fix(schema): treat enum(null) as adding null to enum values for backwards compatibility #16820 #16812
+ * fix(document): skip save() if skipMiddlewareFunction is thrown from pre('save') and avoid skipMiddlewareFunction in pre('validate') skipping save #16821 #16819 #16818
+ * fix(validation): handle pending validators after a synchronous failure #16809 #16808 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * types: add Document.prototype.$timestamps() and Connection.prototype.removeDb() #16822 [vansharora21](https://github.com/vansharora21)
+ * types: add missing Model.namespace(), Aggregate#out(), Query#isPathSelectedInclusive(), SchemaType#castFunction() and #doValidate() #16823 [vansharora21](https://github.com/vansharora21)
+
+8.24.13 / 2026-12-08
+====================
+ * fix: avoid special properties in aggregate and query setOptions logic
+ * types(document): add missing typings for $init(), $isModified(), $populated() and $validate() #16791 [akashdeep62992-star](https://github.com/akashdeep62992-star)
+
+9.13.3 / 2026-12-08
+===================
+ * perf(document): skip $isModified() when setting nested paths without a prior value #16790 #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)
+ * fix: avoid special properties in aggregate and query setOptions logic
+ * fix(query): run transforms once for findOneAndUpdate, findOneAndReplace and findOneAndDelete #16772 #16770 #14240 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(document): skip iterating through buffers when validating underneath document array with includeChildren set #16802 #16765
+ * fix(query): apply lean transform on find() with populate #16799 #16798 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(model): don't inherit the parent's init promise in __subclass() #16797 #16796 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(connection+model): clear and re-run init on subclassed models #16800 #16797
+ * fix(schema): make UUID paths use the checkRequired() override #16792 [JohanesPeterV](https://github.com/JohanesPeterV)
+ * fix: treat objects with a null prototype as plain objects #16764 [AlgoWanderer](https://github.com/AlgoWanderer)
+ * fix(model): don't overwrite custom timestamp paths in insertMany() when timestamps option is set #16817 [bhargavjoshi1237](https://github.com/bhargavjoshi1237)
+
+9.13.2 / 2026-12-02
+===================
+ * perf(document): avoid per-path work in validate() and $set() on wide schemas #16774 #14719 [xKrishnaSaxena](https://github.com/xKrishnaSaxena)
+ * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * fix(schema): cast nested primitive array cells with arrayFilters after the parent path is cached #16758 [phatstraws](https://github.com/phatstraws)
+ * types: allow string[] projection for ProjectionType to avoid compiler perf regression #16782 #16777 #16776
+ * types(query): avoid wrapping lean<T[]>() result in a second array on later lean() calls #16773 #16771 #16523 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * docs: remove next() from pre middleware examples in subdocs and populate guides #16780 [PRIMITIFA](https://github.com/PRIMITIFA)
+ * docs(queries): remove findByIdAndRemove() from the list of query helpers [PRIMITIFA](https://github.com/PRIMITIFA)
+ * test: cover discriminator filters in bulkWrite deleteMany and multi-value $in #16775 [Trenyx](https://github.com/Trenyx)
+
+8.24.12 / 2026-12-01
+====================
+ * fix: handle non-callable toString when formatting ValidatorError messages #16778 #16763 #16762 [adityajai119](https://github.com/adityajai119) [MIbtehajNasar](https://github.com/MIbtehajNasar)
+
+9.13.1 / 2026-11-24
+===================
+ * fix(schema): remove alias mapping in removeVirtual() #16733 [mayur-dhavan](https://github.com/mayur-dhavan)
+ * fix(schema): make remove() also remove aliases; remove aliases from SchemaType in removeVirtual() #16751 #16733
+ * fix(update): report the right path for an invalid $in value of $pull #16728 [rafay247](https://github.com/rafay247)
+ * fix(schema): allow setting castNonArrays on nested arrays #16748 #16732
+ * types: allow query.text in $vectorSearch for auto-embedding indexes #16750 #16749 [MIbtehajNasar](https://github.com/MIbtehajNasar)
+ * docs(model): remove incorrect w and j defaults from bulkWrite() and bulkSave() #16700 [ragib-mrb](https://github.com/ragib-mrb)
+ * test(document): isModified() does not match a path by name prefix #16752 [Trenyx](https://github.com/Trenyx)
+
+9.13.0 / 2026-11-23
+===================
+ * feat: upgrade MongoDB driver to 7.9 #16724 [oscarmaia](https://github.com/oscarmaia)
+ * feat(schema+model+query): add defaultSort option to schemas, applies default sort to all queries unless sort explicitly specified #16676 #16577
+ * perf(documentArray): avoid O(n*m) id() lookup when setting a documentarray to a plain array #16683 #16673
+ * perf(subdocument): check isNew before isDirectModified() in markModified() #16743 [g4lb](https://github.com/g4lb)
+ * fix: make ducktyping more rigorous about inherited vs own properties, fix a few cases where user-specified `$__` and `$__isNested` caused confusing errors #16723
+ * types: handle nested projections in typescript #16678
+ * docs(mongoose): document the mongoose.mongo property #16712 #16710 [VaibhavBajpaij](https://github.com/VaibhavBajpaij)
+
+9.12.4 / 2026-11-23
+===================
+ * fix(document): avoid applying map value defaults to $* keys when map underneath nested #16694 #16636
+ * fix(array): compare Decimal128, Double and Buffer by value in indexOf() #16718 #16635 [luantaraschi](https://github.com/luantaraschi)
+ * fix(helpers): handle NaN limits, null rejections, and sync throws in parallelLimit #16744 [ragib-mrb](https://github.com/ragib-mrb)
+ * fix(schematype): let a cloned path replace or remove its min, max, enum and length validators #16741 [Vineet829](https://github.com/Vineet829)
+ * fix(array): respect castNonArrays path option on nested arrays #16732
+ * docs(mongoose): drop useUnifiedTopology condition from connect() options #16738 [phatstraws](https://github.com/phatstraws)
+ * docs(model): correct default for hydrate() strict option #16699 [ragib-mrb](https://github.com/ragib-mrb)
+
+8.24.11 / 2026-11-23
+====================
+ * fix: set dotted paths through document array elements into nested paths #16691 #16704 #16698 [hassanabrar202](https://github.com/hassanabrar202)
+
+9.12.3 / 2026-11-20
+===================
+ * fix(model): match pathsToSkip string paths exactly in Model.validate() #16706 [NotAFlightRisk](https://github.com/NotAFlightRisk)
+ * fix(query): avoid casting $expr $in search value when it is an expression #16709 [kwy404](https://github.com/kwy404)
+ * fix(update): run update validators on mixed paths in subdocuments #16708 #16707 [lazerg](https://github.com/lazerg)
+ * fix(documentarray): respect castNonArrays path option on document arrays #16685 [yxshee](https://github.com/yxshee)
+ * types(schema): add removeVirtual() to Schema #16722 [farisbasha](https://github.com/farisbasha)
+ * docs(document): correct checkKeys default for save() #16716 [phatstraws](https://github.com/phatstraws)
+ * docs: fix typos in comments, tests, and typings #16714 [ninglinLiu](https://github.com/ninglinLiu)
+
+9.12.2 / 2026-11-16
+===================
+ * fix(query): make sanitizeFilter catch any fields that start with $ in top-level filter to avoid bypass using $_internalSchemaXor and other MongoDB internal expressions
+ * fix(query): hardening for sanitizeProjection
+ * fix(array): avoid converting BigInts to numbers in addToSet() #16693 [luantaraschi](https://github.com/luantaraschi)
+ * fix(cursor): propagate error passed to destroy() without re-emitting if error already emitted #16686 #16610 #16609 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix(query): throw cast errors and respect strict option in replaceOne() #16629 #16628 [OmBhandwaldar](https://github.com/OmBhandwaldar)
+ * fix(castArrayFilters): cast $and/$or/$nor wherever they appear in an array filter #16638 #16637 [mtechcave1](https://github.com/mtechcave1)
+ * fix(document): allow setting dotted paths 3+ levels deep underneath single nested subdocuments #16691 [RagedPanda](https://github.com/RagedPanda)
+ * fix(connection): reset document state before retrying after a transient commit error #16640 #16639 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix(array): avoid converting BigInts to numbers in addToSet() #16693 [luantaraschi](https://github.com/luantaraschi)
+ * docs: add EOL date for Mongoose 7 #16719
+ * docs(mongoose): document missing options for set() #16703 [ragib-mrb](https://github.com/ragib-mrb)
+
+8.24.10 / 2026-11-16
+====================
+ * fix(query): make sanitizeFilter catch any fields that start with $ in top-level filter to avoid bypass using $_internalSchemaXor and other MongoDB internal expressions
+ * fix(query): hardening for sanitizeProjection
+
+8.24.9 / 2026-11-12
+===================
+ * fix(document): allow setting dotted paths 3+ levels deep underneath single nested subdocuments #16691 [RagedPanda](https://github.com/RagedPanda)
+ * fix(connection): don't disable autoIndex/autoCreate for a primary ReadPreference instance [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+
+9.12.1 / 2026-11-09
+===================
+ * perf(update): avoid quadratic ancestor lookup in update validators and validate nested array subdocs once #16586 [https://github.com/Re-cool](https://github.com/Re-cool)
+ * perf: keep lib/ source within Latin-1 #16681 [orgads](https://github.com/orgads)
+ * perf(map): avoid quadratic concat() when creating a MongooseMap from an object #16677 [ptweezy](https://github.com/ptweezy)
+ * fix(array): keep earlier pushed values when push() is called again with $each #16619 #16618 [maxymlyskov](https://github.com/maxymlyskov)
+ * fix(model+query): handle inherited read preference and read concern on cloned queries #16668 #16632
+ * fix(timestamps): set timestamps on subdocs pushed via array filters #16615 #8809 [vaidehi-snk](https://github.com/vaidehi-snk)
+ * fix(model): validate paths under a nested path passed to Model.validate() #16653 [NotAFlightRisk](https://github.com/NotAFlightRisk)
+ * fix(update): skip array-level validators for $pull with $in #16666 [AnkitKumar61](https://github.com/AnkitKumar61)
+ * fix(cursor): finish destruction after terminal initialization #16612 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+
+9.12.0 / 2026-11-04
+===================
+ * feat: upgrade to mongodb driver 7.8 #16772 #16667
+ * perf: improve for document arrays: cache paths with defaults and schemas with select paths; avoid unnecessary $isModified() lookup #16595
+ * fix: make recompileSchema recompute derived caches and delay _preCompile() until an actual model is compiled (not subdocs or doc arrays) #16595
+ * fix(array): compare UUIDs by value in indexOf() so pull() and addToSet() work #16606 [luantaraschi](https://github.com/luantaraschi)
+ * docs(query): remove unused use$geoWithin docs and property #16589 #16583
+
+9.11.5 / 2026-11-03
+===================
+ * fix(query): pass explain verbosity to the driver cursor in find() #16635 [jasontd92](https://github.com/jasontd92)
+ * fix(map): support ObjectId keys in MongooseMap#has() [NgoQuocViet2001](https://github.com/NgoQuocViet2001)
+ * fix(schema): clear enumValues when enum validator is removed with enum(false) #16631 [Enesuygurs](https://github.com/Enesuygurs)
+ * fix: respect disabled updatedAt in pipeline updates #16642 #16641 [ItsM0rty](https://github.com/ItsM0rty)
+ * fix: make schema clone() copy $timestamps #16651 #16650 [Oleksii-Pavliuk](https://github.com/Oleksii-Pavliuk)
+ * fix(model): preserve WriteError instances in insertMany() writeErrors #16608 #16607 [Majny](https://github.com/Majny)
+ * fix: bump sift -> 17.1.4 [rishabhnehra](https://github.com/rishabhnehra)
+ * docs(production): add production indexes guide #16627
+ * docs(ask-ai): send session cookie and continue stored conversations #16652 [nlarew](https://github.com/nlarew)
+
+8.24.8 / 2026-11-02
+===================
+ * fix(schema): remove map paths cleanly, including maps under nested paths (backport to 8.x) #16625 #16461 #16457 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix(schema): keep the map value schematype a single object when cloning (backport to 8.x) #16624 #16473 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix(map): support ObjectId keys in MongooseMap#has() (backport to 8.x #16634 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix(hydration): use the doc model for looking up a ref (backport to 8.x) #16623 #16453 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix(document): replace {MODEL} in custom cast error messages from document validation (backport to 8.x) #16622 #16480 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix(schema): run setters declared on the union path itself (backport to 8.x) #16621 #16528 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+
+9.11.4 / 2026-10-23
+===================
+ * fix: avoid walking into inherited properties like `toString` when hydrating documents, setting dotted paths, and merging updates
+ * fix: only use own properties when looking up discriminators by key
+ * fix(schema): disallow setting special properties via virtual()
+ * fix(query): respect connection-level sanitizeFilter in queries
+ * fix(query): disallow special properties like `__proto__` as paths in where() and mod()
+ * fix(deps): upgrade mquery -> 6.0.1 to avoid prototype pollution with query helpers like gt() and in()
+
+8.24.7 / 2026-10-23
+===================
+* fix: avoid walking into inherited properties like `toString` when hydrating documents, setting dotted paths, and merging updates
+* fix: only use own properties when looking up discriminators by key
+* fix(schema): disallow setting special properties via virtual()
+* fix(query): respect connection-level sanitizeFilter in queries
+* fix(query): disallow special properties like `__proto__` as paths in where() and mod()
+* fix(deps): upgrade mquery -> 4.0.4 to avoid prototype pollution with query helpers like gt() and in()
+
+9.11.3 / 2026-10-21
+===================
+ * fix(update): honor overwriteImmutable in upserts and nested timestamps #16614 #15781 #8619 [AbdelrahmanHafez](https://github.com/AbdelrahmanHafez)
+ * fix(model): stop Model.validate() crashing on missing nested objects #16600 [NotAFlightRisk](https://github.com/NotAFlightRisk)
+ * fix(connection): don't disable autoIndex/autoCreate for a primary ReadPreference instance #16592 [NgoQuocViet2001](https://github.com/NgoQuocViet2001)
+ * docs: remove references to MongoDB versions older than 6.x #16593
+
+8.24.6 / 2026-10-20
+===================
+ * fix(array): compare dates by value in indexOf() so pull() removes them #16590 #16535 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix: preserve circular arrays when cloning with a seen map #16598 #16514 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix(cast): reject arrays when casting to Int32 or Double #16597 #16446 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix(query): avoid path collision when excluding subdocument with select: false child #16604 #16409 #12798 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+ * fix(query): pass schema through when casting a nested \ comparison #16605 #16496 [mrityunjay-pandey](https://github.com/mrityunjay-pandey)
+
+9.11.2 / 2026-10-12
+===================
+ * perf: avoid applying saveSubdocs and sharding plugins to subdocuments #16585
+ * perf: upgrade to kareem@3.4.1 for mongoosejs/kareem#47 #16588
+ * fix(model): cast array filter values in bulkWrite() #16574 #16573 [OmBhandwaldar](https://github.com/OmBhandwaldar)
+ * fix(schema): allow function messages for number min/max and string minlength #16579 #16572 #8512 [NotAFlightRisk](https://github.com/NotAFlightRisk)
+ * types: make MergeType more efficiently handle MergeType<A, {}> #16581 #16580
+ * docs: fix broken API anchors and a malformed link #16583 [SatvikMishra08](https://github.com/SatvikMishra08)
+
+9.11.1 / 2026-10-07
+===================
+ * fix(document): call recursive toObject() when setting a path to a nested object #16571
+ * fix(update): keep casting array filters after a path not in the schema #16558 [giaBaoJS](https://github.com/giaBaoJS)
+ * fix(document): apply flattenDecimals when toObject() takes the shallow fast path #16569 #16568 [jeremyml](https://github.com/jeremyml)
+ * fix(query): cast operators under $not inside $elemMatch on primitive arrays #16542 #13880 [breken-ai](https://github.com/breken-ai)
+ * fix(query): use embedded discriminator schema when filter selects the key with $eq or $in #16543 [breken-ai](https://github.com/breken-ai)
+ * fix(documentarray): don't pass arrayPathIndex to subdocuments when initializing nested document arrays #16546 [Mohamed-Elshesheny](https://github.com/Mohamed-Elshesheny)
+ * fix(cursor): await driver cleanup when destroying query cursors #16562 #16560 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * fix(cursor): reject getDriverCursor after initialization errors #16563 #16561 [IbrahimHafez1](https://github.com/IbrahimHafez1)
+ * types(schema): treat Int32 paths as number #16565 #16564 [lazerg](https://github.com/lazerg)
+ * types(models): align UpdateOneModel and UpdateManyModel update typing with UpdateQuery #16559 #16545 [aipd506](https://github.com/aipd506)
+
+9.11.0 / 2026-10-05
+===================
+ * feat: use MongoDB Node.js driver 7.7.x #16550
+ * feat(query): add Query.prototype.findAndCount() for composable paginated queries #16508 #16504 [lokeshllkumar](https://github.com/lokeshllkumar)
+ * fix: avoid double-calling validators on document arrays underneath nested paths #16484 #16291 #5411
+ * types: pass TLeanResultType into query for type narrowing support with lean() #16523 #16519
+ * docs(guide): use async/await instead of removed callbacks #16566 [joi-agent](https://github.com/joi-agent)
+ * test: run TypeScript tests on typescript 5+7 with combinations of exactOptionalPropertyTypes, skipLibCheck, strict #16510 #16506
+
+8.24.5 / 2026-10-04
+===================
+ * fix: handle MongoDB server 9.x returning collation: { locale: 'simple' } on all indexes #16557
+ * fix(documentarray): reindex subdocs after addToSet() skips a duplicate #16507 [giaBaoJS](https://github.com/giaBaoJS)
+
+9.10.4 / 2026-10-02
+===================
+ * fix: handle MongoDB server 9.x returning collation: { locale: 'simple' } on all indexes #16557
+ * fix(populate): resolve dotted parent path when collecting deferred sub-populate children #16538 [jfits](https://github.com/jfits)
+ * fix(array): compare dates by value in indexOf() so pull() removes them #16535 [giaBaoJS](https://github.com/giaBaoJS)
+ * fix(map): register $set when Map#set() replaces an array #16540 #16539 [luantaraschi](https://github.com/luantaraschi)
+ * fix(query): cast case and then expressions in $expr $switch branches #16534 [kwy404](https://github.com/kwy404)
+ * docs(guide): fix read preference tag set example #16541 [NotAFlightRisk](https://github.com/NotAFlightRisk)
+
 9.10.3 / 2026-09-29
 ===================
  * fix(model): preserve unsaved documents after ordered bulkSave errors #16533 #16532 [IbrahimHafez1](https://github.com/IbrahimHafez1)

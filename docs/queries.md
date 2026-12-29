@@ -1,14 +1,13 @@
 # Queries
 
 Mongoose [models](models.html) provide several static helper functions for [CRUD operations](https://en.wikipedia.org/wiki/Create,_read,_update_and_delete).
-Each of these functions returns a [mongoose `Query` object](api/query.html#Query).
+Each of these functions returns a [mongoose `Query` object](api/query.html#Query()).
 
 * [`Model.deleteMany()`](api.html#model_Model-deleteMany)
 * [`Model.deleteOne()`](api.html#model_Model-deleteOne)
 * [`Model.find()`](api.html#model_Model-find)
 * [`Model.findById()`](api.html#model_Model-findById)
 * [`Model.findByIdAndDelete()`](api.html#model_Model-findByIdAndDelete)
-* [`Model.findByIdAndRemove()`](api.html#model_Model-findByIdAndRemove)
 * [`Model.findByIdAndUpdate()`](api.html#model_Model-findByIdAndUpdate)
 * [`Model.findOne()`](api.html#model_Model-findOne)
 * [`Model.findOneAndDelete()`](api.html#model_Model-findOneAndDelete)
@@ -136,6 +135,11 @@ const [documents, total] = await Promise.all([
   User.countDocuments(filter)
 ]);
 ```
+
+`findAndCount()` requires the `limit` option.
+It also requires the `sort` option unless the model's schema has a [`defaultSort` option](guide.html#defaultSort) set.
+If most of your queries use the same order, you can set the `defaultSort` at the schema level instead of passing `sort` every time.
+`findAndCount()` throws an error if `sort` is explicitly empty, like `sort: null` or `sort: undefined`.
 
 For large result sets, `skip()` can be inefficient, particularly when frequently calling `skip()` with large values.
 `skip()` has to loop through the documents to skip - `.limit(20).skip(100)` means MongoDB needs to iterate through 120 documents.

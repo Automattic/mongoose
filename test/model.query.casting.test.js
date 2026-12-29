@@ -510,6 +510,45 @@ describe('model query casting', function() {
 
       assert.equal(_doc._id.toString(), doc._id.toString());
     });
+
+    it('keeps $or/$and/$nor within $elemMatch on arrays without an item schema when strictQuery is set (gh-16754)', async function() {
+      const Test = db.model('Test', Schema({
+        name: String,
+        count: Number,
+        params: [Schema.Types.Mixed]
+      }, { strictQuery: true }));
+
+      await Test.create([
+        { name: 'A', params: [{ programId: 'p1', program: 'Program A', count: 'one' }] },
+        { name: 'B', params: [{ programId: 'p2', program: 'Program B', count: 'two' }] }
+      ]);
+
+      const filter = Test.find({
+        params: { $elemMatch: { $or: [{ programId: 'p1' }, { program: 'Program A' }] } }
+      }).cast(Test);
+      assert.deepStrictEqual(filter.params.$elemMatch.$or, [{ programId: 'p1' }, { program: 'Program A' }]);
+
+      let docs = await Test.find({ params: { $elemMatch: { $or: [{ programId: 'p1' }, { program: 'Program A' }] } } });
+      assert.deepStrictEqual(docs.map(doc => doc.name), ['A']);
+
+      docs = await Test.find({ params: { $elemMatch: { $and: [{ programId: 'p2' }, { program: 'Program B' }] } } });
+      assert.deepStrictEqual(docs.map(doc => doc.name), ['B']);
+
+      docs = await Test.find({ params: { $elemMatch: { $nor: [{ programId: 'p1' }] } } });
+      assert.deepStrictEqual(docs.map(doc => doc.name), ['B']);
+
+      // `count` is a number on the parent schema, but a string inside the array items
+      docs = await Test.find({ params: { $elemMatch: { $or: [{ count: 'one' }] } } });
+      assert.deepStrictEqual(docs.map(doc => doc.name), ['A']);
+
+      const res = await Test.bulkWrite([{
+        updateMany: {
+          filter: { params: { $elemMatch: { $or: [{ programId: 'p1' }] } } },
+          update: { $set: { name: 'X' } }
+        }
+      }]);
+      assert.equal(res.modifiedCount, 1);
+    });
   });
 
   it('works with $all (gh-3394)', async function() {
@@ -768,6 +807,41 @@ describe('model query casting', function() {
     const res = await Test.find(query);
     assert(res);
     assert(res[0].arr);
+  });
+  it('casts operators under $not inside $elemMatch on primitive arrays', async function() {
+    const testSchema = new Schema({
+      name: String,
+      scores: [Number],
+      tags: [Schema.Types.ObjectId]
+    });
+    const Test = db.model('Test', testSchema);
+    const tagId = new mongoose.Types.ObjectId();
+    await Test.create([
+      { name: 'low', scores: [1, 2], tags: [tagId] },
+      { name: 'high', scores: [50, 60], tags: [new mongoose.Types.ObjectId()] }
+    ]);
+
+    const filter = Test.find({
+      scores: { $elemMatch: { $not: { $lt: '10' }, $gt: '0' } },
+      tags: { $elemMatch: { $not: { $eq: tagId.toString() } } }
+    }).cast();
+    assert.strictEqual(filter.scores.$elemMatch.$not.$lt, 10);
+    assert.strictEqual(filter.scores.$elemMatch.$gt, 0);
+    assert.ok(filter.tags.$elemMatch.$not.$eq instanceof mongoose.Types.ObjectId);
+
+    let res = await Test.find({ scores: { $elemMatch: { $not: { $lt: '10' } } } });
+    assert.deepStrictEqual(res.map(doc => doc.name), ['high']);
+
+    res = await Test.find({ tags: { $elemMatch: { $not: { $eq: tagId.toString() } } } });
+    assert.deepStrictEqual(res.map(doc => doc.name), ['high']);
+
+    for (const strictQuery of [true, 'throw']) {
+      res = await Test.find({ scores: { $elemMatch: { $not: { $lt: 10 } } } }).setOptions({ strictQuery });
+      assert.deepStrictEqual(res.map(doc => doc.name), ['high']);
+    }
+
+    res = await Test.find({ scores: { $elemMatch: { $not: /abc/ } } });
+    assert.deepStrictEqual(res.map(doc => doc.name).sort(), ['high', 'low']);
   });
   it('should not throw a cast error when dealing with an array of objects in combination with $elemMatch (gh-13974)', async function() {
     const testSchema = new Schema({

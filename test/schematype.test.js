@@ -85,13 +85,21 @@ describe('schematype', function() {
       require('util').inherits(CustomObjectId, m.Schema.Types.ObjectId);
       mongoose.Schema.Types.CustomObjectId = CustomObjectId;
 
+      function CustomUUID(path, options) {
+        m.Schema.Types.UUID.call(this, path, options);
+      }
+      CustomUUID.prototype.cast = v => v;
+      require('util').inherits(CustomUUID, m.Schema.Types.UUID);
+      mongoose.Schema.Types.CustomUUID = CustomUUID;
+
       const s = new Schema({
         foo: { type: CustomNumber, required: true },
         bar: { type: CustomString, required: true },
-        baz: { type: CustomObjectId, required: true }
+        baz: { type: CustomObjectId, required: true },
+        qux: { type: CustomUUID, required: true }
       });
       const M = m.model('Test', s);
-      const doc = new M({ foo: 1, bar: '2', baz: new mongoose.Types.ObjectId() });
+      const doc = new M({ foo: 1, bar: '2', baz: new mongoose.Types.ObjectId(), qux: '09190f70-3d30-11e5-8814-0f4df9a59c41' });
       const err = doc.validateSync();
       assert.ifError(err);
     });
@@ -323,5 +331,18 @@ describe('schematype', function() {
     assert.ok(schemaType);
     assert.equal(schemaType.instance, 'String');
     assert.equal(schemaType.path, 'tags');
+  });
+
+  it('castForQuery() finds $conditionalHandlers inherited through the prototype chain', function() {
+    class CustomType extends mongoose.SchemaType {
+      cast(v) {
+        return String(v);
+      }
+    }
+    CustomType.prototype.$conditionalHandlers = Object.create(mongoose.SchemaType.prototype.$conditionalHandlers);
+    const schemaType = new CustomType('test');
+
+    assert.deepStrictEqual(schemaType.castForQuery('$in', [1, 2]), ['1', '2']);
+    assert.throws(() => schemaType.castForQuery('valueOf', 1), /Can't use valueOf/);
   });
 });

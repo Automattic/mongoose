@@ -5,9 +5,12 @@
 'use strict';
 
 const { once } = require('events');
+const { Writable } = require('stream');
+const { pipeline } = require('stream/promises');
 const start = require('./common');
 
 const assert = require('assert');
+const sinon = require('sinon');
 
 const mongoose = start.mongoose;
 const Schema = mongoose.Schema;
@@ -316,6 +319,25 @@ describe('QueryCursor', function() {
       assert.equal(doc2.name, 'Slash_next');
       assert.equal(doc2.test, 'test');
     });
+
+    it('reports errors thrown by the mapper', async function() {
+      const mapper = () => { throw new Error('map failed'); };
+
+      await assert.rejects(Model.find().cursor().map(mapper).next(), /map failed/);
+      await assert.rejects(Model.find().cursor({ transform: mapper }).next(), /map failed/);
+      await assert.rejects(Model.find().cursor().map(mapper).eachAsync(() => {}), /map failed/);
+      await assert.rejects(async() => {
+        // eslint-disable-next-line no-unused-vars
+        for await (const doc of Model.find().cursor().map(mapper)) {
+          // Should not get here
+        }
+      }, /map failed/);
+
+      const stream = Model.find().cursor().map(mapper);
+      stream.resume();
+      const [err] = await once(stream, 'error');
+      assert.strictEqual(err.message, 'map failed');
+    });
   });
 
   describe('#eachAsync()', function() {
@@ -394,6 +416,93 @@ describe('QueryCursor', function() {
 
       const doc = await cursor.next();
       assert.ok(doc instanceof mongoose.Document);
+    });
+
+    it('applies the lean transform to documents and subdocuments', async function() {
+      const TestModel = db.model('Test2', new Schema({ name: String, items: [{ label: String }] }));
+      await TestModel.create([{ name: 'a', items: [{ label: 'x' }] }, { name: 'b', items: [{ label: 'y' }] }]);
+      const transform = doc => { delete doc._id; };
+
+      const doc = await TestModel.find().sort({ name: 1 }).lean({ transform }).cursor().next();
+      assert.deepStrictEqual(doc, { name: 'a', items: [{ label: 'x' }], __v: 0 });
+
+      const docs = [];
+      await TestModel.find().sort({ name: 1 }).lean({ transform }).cursor().eachAsync(doc => {
+        docs.push(doc);
+      });
+      for await (const doc of TestModel.find().sort({ name: 1 }).lean({ transform })) {
+        docs.push(doc);
+      }
+      assert.deepStrictEqual(docs, [
+        { name: 'a', items: [{ label: 'x' }], __v: 0 },
+        { name: 'b', items: [{ label: 'y' }], __v: 0 },
+        { name: 'a', items: [{ label: 'x' }], __v: 0 },
+        { name: 'b', items: [{ label: 'y' }], __v: 0 }
+      ]);
+    });
+
+    it('removes the version key with lean({ versionKey: false })', async function() {
+      const doc = await Model.find().sort({ name: 1 }).select('-_id').lean({ versionKey: false }).cursor().next();
+      assert.deepStrictEqual(doc, { name: 'Axl' });
+    });
+
+    it('applies the lean transform after populate', async function() {
+      const User = db.model('User', new Schema({ name: String }));
+      const Post = db.model('Post', new Schema({ title: String, user: { type: 'ObjectId', ref: 'User' } }));
+      const user = await User.create({ name: 'Axl' });
+      await Post.create({ title: 'post', user: user._id });
+      const transform = doc => { delete doc._id; };
+
+      for (const batchSize of [1, 10]) {
+        const doc = await Post.find().populate('user').batchSize(batchSize).lean({ transform }).cursor().next();
+        assert.deepStrictEqual(doc, { title: 'post', user: { name: 'Axl', __v: 0 }, __v: 0 });
+      }
+    });
+
+    it('reports errors thrown by the lean transform', async function() {
+      const transform = () => { throw new Error('transform failed'); };
+
+      await assert.rejects(Model.find().lean({ transform }).cursor().next(), /transform failed/);
+      await assert.rejects(Model.find().lean({ transform }).cursor().eachAsync(() => {}), /transform failed/);
+      await assert.rejects(async() => {
+        // eslint-disable-next-line no-unused-vars
+        for await (const doc of Model.find().lean({ transform })) {
+          assert.fail('should not yield a document');
+        }
+      }, /transform failed/);
+
+      const stream = Model.find().lean({ transform }).cursor();
+      stream.resume();
+      const [err] = await once(stream, 'error');
+      assert.strictEqual(err.message, 'transform failed');
+    });
+
+    it('applies lean options before post find hooks', async function() {
+      const schema = new Schema({ name: String });
+      const hookDocs = [];
+      schema.post('find', docs => { hookDocs.push({ ...docs[0] }); });
+      const TestModel = db.model('Test2', schema);
+      await TestModel.create({ name: 'a' });
+      const transform = doc => { delete doc._id; };
+
+      await TestModel.find().lean({ transform, versionKey: false }).cursor().next();
+      assert.deepStrictEqual(hookDocs, [{ name: 'a' }]);
+    });
+
+    it('applies populate and the lean transform before post find hooks', async function() {
+      const User = db.model('User', new Schema({ name: String }));
+      const postSchema = new Schema({ title: String, user: { type: 'ObjectId', ref: 'User' } });
+      const hookDocs = [];
+      postSchema.post('find', docs => { hookDocs.push({ ...docs[0] }); });
+      const Post = db.model('Post', postSchema);
+      const user = await User.create({ name: 'Axl' });
+      await Post.create({ title: 'post', user: user._id });
+      const transform = doc => { delete doc._id; };
+
+      await Post.find().populate('user').lean({ transform }).cursor().next();
+      await Post.find().populate('user').batchSize(10).lean({ transform }).cursor().next();
+      const expected = { title: 'post', user: { name: 'Axl', __v: 0 }, __v: 0 };
+      assert.deepStrictEqual(hookDocs, [expected, expected]);
     });
   });
 
@@ -941,6 +1050,46 @@ describe('QueryCursor', function() {
     assert.ok(err.message.includes('skipMiddlewareFunction'), err.message);
   });
 
+  describe('stopping a for/await/of loop early', function() {
+    beforeEach(async function() {
+      await Model.create({ name: 'Duff' }, { name: 'Izzy' }, { name: 'Steven' });
+    });
+
+    it('closes the MongoDB driver cursor on `break`', async function() {
+      const cursor = Model.find().cursor({ batchSize: 2 });
+      for await (const doc of cursor) {
+        assert.ok(doc.name);
+        break;
+      }
+      assert.ok(cursor.cursor.killed);
+      await assert.rejects(cursor.next(), /Cannot call `next\(\)` on a closed cursor/);
+    });
+
+    it('closes the MongoDB driver cursor if the loop body throws', async function() {
+      const cursor = Model.find().lean().cursor({ batchSize: 2 });
+      await assert.rejects(async() => {
+        for await (const doc of cursor) {
+          throw new Error('Oops ' + typeof doc.name);
+        }
+      }, /Oops string/);
+      assert.ok(cursor.cursor.killed);
+    });
+
+    it('can iterate again after `rewind()`', async function() {
+      const cursor = Model.find().sort({ name: 1 }).cursor({ batchSize: 2 });
+      for await (const doc of cursor) {
+        assert.strictEqual(doc.name, 'Axl');
+        break;
+      }
+      cursor.rewind();
+      const names = [];
+      for await (const doc of cursor) {
+        names.push(doc.name);
+      }
+      assert.deepStrictEqual(names, ['Axl', 'Duff', 'Izzy', 'Slash', 'Steven']);
+    });
+  });
+
   it('returns the underlying Node driver cursor with getDriverCursor()', async function() {
     const schema = new mongoose.Schema({ name: String });
     // Add some middleware to ensure the cursor hasn't been created yet when `cursor()` is called.
@@ -964,6 +1113,26 @@ describe('QueryCursor', function() {
     assert.equal(driverCursor, cursor.cursor);
   });
 
+  for (const waitForError of [false, true]) {
+    it(`rejects getDriverCursor() called ${waitForError ? 'after' : 'before'} a pre-find error`, async function() {
+      const hookError = new Error('pre-find failed');
+      const schema = new Schema({ name: String });
+      schema.pre('find', async function() {
+        throw hookError;
+      });
+      const TestModel = db.model('FailingCursor', schema);
+      const cursor = TestModel.find().cursor();
+      const errorPromise = once(cursor, 'error');
+
+      if (waitForError) {
+        await errorPromise;
+      }
+
+      await assert.rejects(cursor.getDriverCursor(), error => error === hookError);
+      await errorPromise;
+    });
+  }
+
   it('handles destroy() (gh-14966)', async function() {
     db.deleteModel(/Test/);
     const TestModel = db.model('Test', mongoose.Schema({ name: String }));
@@ -977,6 +1146,93 @@ describe('QueryCursor', function() {
     await once(stream.cursor, 'close');
     assert.ok(stream.destroyed);
     assert.ok(stream.cursor.closed);
+  });
+
+  it('waits for the driver cursor to close before emitting close on destroy()', async function() {
+    const cursor = Model.find().cursor();
+    const driverCursor = await cursor.getDriverCursor();
+    let finishClose;
+    const closeStub = sinon.stub(driverCursor, 'close').callsFake(() => new Promise(resolve => {
+      finishClose = resolve;
+    }));
+    let closed = false;
+    cursor.once('close', () => { closed = true; });
+    const closePromise = once(cursor, 'close');
+
+    try {
+      cursor.destroy();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(closeStub.callCount, 1);
+      assert.equal(closed, false);
+      assert.equal(cursor._closed, false);
+    } finally {
+      finishClose();
+      await closePromise;
+      closeStub.restore();
+      await driverCursor.close();
+    }
+
+    assert.equal(closed, true);
+    assert.equal(cursor._closed, true);
+  });
+
+  it('emits driver cursor close errors on destroy()', async function() {
+    const cursor = Model.find().cursor();
+    const driverCursor = await cursor.getDriverCursor();
+    const closeError = new Error('driver cursor close failed');
+    const closeStub = sinon.stub(driverCursor, 'close').rejects(closeError);
+    const closePromise = once(cursor, 'close');
+
+    try {
+      cursor.destroy();
+      await assert.rejects(closePromise, error => error === closeError);
+      assert.equal(cursor._closed, false);
+    } finally {
+      closeStub.restore();
+      await driverCursor.close();
+    }
+  });
+
+  it('emits the error passed to destroy() (gh-16609)', async function() {
+    const cursor = Model.find().cursor();
+    const driverCursor = await cursor.getDriverCursor();
+    const destroyError = new Error('consumer stopped reading');
+
+    cursor.destroy(destroyError);
+
+    const [error] = await once(cursor, 'error');
+    assert.strictEqual(error, destroyError);
+    assert.ok(driverCursor.closed);
+  });
+
+  it('does not re-emit a read error when pipeline() destroys the cursor (gh-16609)', async function() {
+    const cursor = Model.find().cursor();
+    const driverCursor = await cursor.getDriverCursor();
+    const readError = new Error('driver read failed');
+    sinon.stub(driverCursor, 'next').rejects(readError);
+    const errors = [];
+    cursor.on('error', error => errors.push(error));
+    const closed = new Promise(resolve => cursor.once('close', resolve));
+
+    const sink = new Writable({ objectMode: true, write(doc, encoding, callback) { callback(); } });
+    await assert.rejects(pipeline(cursor, sink), error => error === readError);
+    await closed;
+
+    assert.deepStrictEqual(errors, [readError]);
+  });
+
+  it('does not throw when destroy() gets an error and there are no error listeners (gh-16609)', async function() {
+    const cursor = Model.find().cursor();
+    const driverCursor = await cursor.getDriverCursor();
+    const destroyError = new Error('consumer stopped reading');
+    // Not `once(cursor, 'close')`, because that adds an error listener
+    const closed = new Promise(resolve => cursor.once('close', resolve));
+
+    cursor.destroy(destroyError);
+    await closed;
+
+    assert.strictEqual(cursor.errored, destroyError);
+    assert.ok(driverCursor.closed);
   });
 
   it('handles destroy() before cursor is created (gh-14966)', async function() {

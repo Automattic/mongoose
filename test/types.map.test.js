@@ -166,6 +166,30 @@ describe('Map', function() {
     assert.strictEqual(queryPerson.fact.get('killer'), undefined);
   });
 
+  it('supports ObjectId keys in has()', function() {
+    const Test = db.model('Test', new mongoose.Schema({
+      votes: {
+        type: Map,
+        of: Number
+      }
+    }));
+
+    const userId = new mongoose.Types.ObjectId();
+    const otherId = new mongoose.Types.ObjectId();
+    const doc = new Test({ votes: { [userId.toString()]: 1 } });
+
+    assert.strictEqual(doc.votes.get(userId), 1);
+    assert.strictEqual(doc.votes.has(userId), true);
+    assert.strictEqual(doc.votes.has(userId.toString()), true);
+    assert.strictEqual(doc.votes.has(new mongoose.Types.ObjectId()), false);
+
+    doc.votes.set(otherId, 2);
+    assert.strictEqual(doc.votes.has(otherId), true);
+
+    doc.votes.delete(userId);
+    assert.strictEqual(doc.votes.has(userId), false);
+  });
+
   it('query casting', async function() {
     const TestSchema = new mongoose.Schema({
       v: {
@@ -355,6 +379,32 @@ describe('Map', function() {
 
       assert.equal(populated.apiKeys.get('github').key, 'abc123');
       assert.equal(populated.apiKeys.get('twitter').key, 'key');
+    });
+
+    it('populate entire map on POJO with a null prototype', async function() {
+      const UserSchema = new mongoose.Schema({
+        apiKeys: {
+          type: Map,
+          of: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Test'
+          }
+        }
+      });
+
+      const KeySchema = new mongoose.Schema({ key: String });
+
+      const User = db.model('User', UserSchema);
+      const Key = db.model('Test', KeySchema);
+
+      const key = await Key.create({ key: 'abc123' });
+
+      const populated = await User.populate(
+        { apiKeys: Object.assign(Object.create(null), { github: key._id }) },
+        'apiKeys'
+      );
+
+      assert.equal(populated.apiKeys.get('github').key, 'abc123');
     });
 
     it('populate entire map in doc', async function() {
@@ -893,6 +943,40 @@ describe('Map', function() {
     assert.equal(doc.get('books.casino-royale'), 'Casino Royale, by Ian Fleming');
   });
 
+  it('applies getters to map values in toObject({ getters: true })', function() {
+    const schema = mongoose.Schema({
+      prices: { type: Map, of: { type: Number, get: v => v / 100 } },
+      nested: {
+        prices: { type: Map, of: { type: Number, get: v => v / 100 } }
+      },
+      empty: { type: Map, of: { type: Number, get: v => v / 100 } },
+      history: { type: Map, of: [{ type: Number, get: v => v / 100 }] }
+    });
+    const Model = db.model('Test', schema);
+
+    const doc = Model.hydrate({
+      prices: { us: 1000 },
+      nested: { prices: { eu: 500 } },
+      history: { us: [100, 200] }
+    });
+    const obj = doc.toObject({ getters: true });
+
+    assert.ok(obj.prices instanceof Map);
+    assert.deepStrictEqual([...obj.prices.entries()], [['us', 10]]);
+    assert.deepStrictEqual([...obj.nested.prices.entries()], [['eu', 5]]);
+    assert.deepStrictEqual([...obj.history.entries()], [['us', [1, 2]]]);
+    assert.ok(!obj.history.get('us').isMongooseArray);
+    assert.deepStrictEqual(doc.toObject({ getters: true, flattenMaps: true }).history, { us: [1, 2] });
+    assert.deepStrictEqual(doc.history.get('us', { getters: false }).toObject(), [100, 200]);
+    assert.strictEqual(obj.empty, undefined);
+    // `$*` is the schema path for map values, it must not be added as a key
+    assert.ok(!Object.hasOwn(obj.prices, '$*'));
+
+    // Getters are applied once, and the document keeps the raw values
+    assert.deepStrictEqual(doc.toObject({ getters: true, flattenMaps: true }).prices, { us: 10 });
+    assert.strictEqual(doc.prices.get('us', { getters: false }), 1000);
+  });
+
   it('runs setters declared on the map path', function() {
     const schema = mongoose.Schema({
       books: {
@@ -1253,6 +1337,52 @@ describe('Map', function() {
 
     const fromDb = await Doc.findById(doc._id);
     assert.deepEqual(Array.from(fromDb.map.get('key')), [1, 2, 3]);
+  });
+
+  it('saves the replaced array when set() is followed by push(), pull() or addToSet() on a map of arrays (gh-16539)', async function() {
+    const Test = db.model('Test', new Schema({
+      arrays: { type: Map, of: [Number] }
+    }));
+
+    const cases = [
+      { method: 'push', arg: 8, initial: [1], replacement: [7], expected: [7, 8] },
+      { method: 'pull', arg: 1, initial: [1, 2], replacement: [7, 1], expected: [7] },
+      { method: 'addToSet', arg: 8, initial: [1], replacement: [7], expected: [7, 8] }
+    ];
+
+    for (const { method, arg, initial, replacement, expected } of cases) {
+      const { _id } = await Test.create({ arrays: { x: initial } });
+
+      const doc = await Test.findById(_id);
+      doc.arrays.set('x', replacement);
+      doc.arrays.get('x')[method](arg);
+      const changes = doc.$getChanges();
+      await doc.save();
+      assert.deepStrictEqual(doc.arrays.get('x').toObject(), expected, method);
+
+      const raw = await Test.collection.findOne({ _id });
+      assert.deepStrictEqual(raw.arrays.x, expected, method);
+      assert.deepStrictEqual(changes.$set, { 'arrays.x': expected }, method);
+      assert.strictEqual(changes.$push, undefined, method);
+      assert.strictEqual(changes.$pullAll, undefined, method);
+      assert.strictEqual(changes.$addToSet, undefined, method);
+    }
+  });
+
+  it('saves the replaced document array when set() is followed by push() on a map of document arrays', async function() {
+    const Test = db.model('Test', new Schema({
+      arrays: { type: Map, of: [new Schema({ n: Number }, { _id: false })] }
+    }));
+
+    const { _id } = await Test.create({ arrays: { x: [{ n: 1 }] } });
+
+    const doc = await Test.findById(_id);
+    doc.arrays.set('x', [{ n: 7 }]);
+    doc.arrays.get('x').push({ n: 8 });
+    await doc.save();
+
+    const raw = await Test.collection.findOne({ _id });
+    assert.deepStrictEqual(raw.arrays.x, [{ n: 7 }, { n: 8 }]);
   });
 
   it('handles maps of maps of numbers (gh-15350)', async function() {
@@ -1840,6 +1970,68 @@ describe('Map', function() {
       $set: { 'containers.c1.lists.list1': ['a', 'b'] },
       $inc: { __v: 1 }
     });
+  });
+
+  it('does not apply map value defaults when setting the map\'s nested parent', async function() {
+    const schema = new Schema({
+      nested: {
+        counts: { type: Map, of: { type: Number, default: 5 } },
+        tags: { type: Map, of: [String] },
+        mapOfMaps: { type: Map, of: { type: Map, of: { type: Number, default: 6 } } },
+        mapOfSubdocs: { type: Map, of: new Schema({ v: { type: Number, default: 7 } }) },
+        other: Number
+      }
+    });
+    const M = db.model('Test', schema);
+
+    const doc = new M({ nested: { other: 1 } });
+    assert.strictEqual(doc.nested.counts, undefined);
+    assert.strictEqual(doc.nested.tags, undefined);
+    assert.strictEqual(doc.nested.mapOfMaps, undefined);
+    assert.strictEqual(doc.nested.mapOfSubdocs, undefined);
+    await doc.save();
+
+    const loaded = await M.findById(doc._id);
+    loaded.set({ nested: { other: 2 } });
+    await loaded.save();
+    const loadedFromDb = await M.findById(doc._id).lean();
+    assert.deepStrictEqual(loadedFromDb.nested, { other: 2 });
+
+    const empty = await M.create({ nested: {} });
+    const emptyFromDb = await M.findById(empty._id).lean();
+    // `nested` is empty, so `minimize` strips it
+    assert.strictEqual(emptyFromDb.nested, undefined);
+
+    doc.set('nested.counts.a', 1);
+    doc.set('nested.tags.b', ['x']);
+    await doc.save();
+
+    const fromDb = await M.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.nested, { other: 2, counts: { a: 1 }, tags: { b: ['x'] } });
+  });
+
+  it('casts objects with a null prototype', async function() {
+    const schema = new Schema({
+      tags: { type: Map, of: [String] }
+    });
+    const M = db.model('Test', schema);
+
+    // `querystring.parse()` and `Object.groupBy()` return objects with a null prototype
+    const tags = require('querystring').parse('a=apple&a=avocado&b=banana');
+    assert.strictEqual(Object.getPrototypeOf(tags), null);
+
+    const doc = new M({ tags });
+    assert.ifError(doc.validateSync());
+    assert.ok(doc.tags instanceof Map);
+    assert.deepStrictEqual(doc.tags.get('a'), ['apple', 'avocado']);
+    await doc.save();
+
+    const fromDb = await M.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.tags, { a: ['apple', 'avocado'], b: ['banana'] });
+
+    doc.tags = Object.assign(Object.create(null), { c: ['cherry'] });
+    assert.ifError(doc.validateSync());
+    assert.deepStrictEqual(doc.tags.get('c'), ['cherry']);
   });
 
   describe('nested map subdocuments loaded via init() (gh-15957) (gh-15969)', function() {

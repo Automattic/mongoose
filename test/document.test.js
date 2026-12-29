@@ -20,9 +20,6 @@ const mongoose = start.mongoose;
 const Schema = mongoose.Schema;
 const ObjectId = Schema.ObjectId;
 const DocumentObjectId = mongoose.Types.ObjectId;
-const SchemaType = mongoose.SchemaType;
-const ValidatorError = SchemaType.ValidatorError;
-const ValidationError = mongoose.Document.ValidationError;
 const VersionError = mongoose.Error.VersionError;
 const MongooseError = mongoose.Error;
 const DocumentNotFoundError = mongoose.Error.DocumentNotFoundError;
@@ -711,6 +708,20 @@ describe('document', function() {
   });
 
   describe('toObject', function() {
+    it('supports passing options as a class instance', function() {
+      class ToObjectOptions {
+        constructor() {
+          this.virtuals = true;
+        }
+      }
+      const schema = new Schema({ name: String });
+      schema.virtual('upper').get(function() { return this.name.toUpperCase(); });
+      const Test = db.model('Test', schema);
+
+      const obj = new Test({ name: 'test' }).toObject(new ToObjectOptions());
+      assert.strictEqual(obj.upper, 'TEST');
+    });
+
     it('does not apply toObject functions of subdocuments to root document', async function() {
       const subdocSchema = new Schema({
         test: String,
@@ -1368,303 +1379,6 @@ describe('document', function() {
 
     const user3 = await User.findById(user2).select('_id').exec();
     await user3.save();
-  });
-
-  describe('#validate', function() {
-    it('works (gh-891)', async function() {
-      let schema = null;
-      let called = false;
-
-      const validate = [function() {
-        called = true;
-        return true;
-      }, 'BAM'];
-
-      schema = new Schema({
-        prop: { type: String, required: true, validate: validate },
-        nick: { type: String, required: true }
-      });
-
-      const M = db.model('Test', schema);
-      const m = new M({ prop: 'gh891', nick: 'validation test' });
-      await m.save();
-
-      assert.equal(called, true);
-      called = false;
-
-      const m2 = await M.findById(m, 'nick');
-      assert.equal(called, false);
-
-      m2.nick = 'gh-891';
-      await m2.save();
-
-      assert.equal(called, false);
-    });
-
-    it('can return a promise', async function() {
-      let schema = null;
-
-      const validate = [function() {
-        return true;
-      }, 'BAM'];
-
-      schema = new Schema({
-        prop: { type: String, required: true, validate: validate },
-        nick: { type: String, required: true }
-      });
-
-      const M = db.model('Test', schema);
-      const m = new M({ prop: 'gh891', nick: 'validation test' });
-      const mBad = new M({ prop: 'other' });
-
-      await m.validate().then(res => res);
-
-      const err = await mBad.validate().then(() => null, err => err);
-      assert.ok(err);
-    });
-
-    it('doesnt have stale cast errors (gh-2766)', async function() {
-      const testSchema = new Schema({ name: String });
-      const M = db.model('Test', testSchema);
-
-      const m = new M({ _id: 'this is not a valid _id' });
-      assert.ok(!m.$isValid('_id'));
-      assert.ok(m.validateSync().errors['_id'].name, 'CastError');
-
-      m._id = '000000000000000000000001';
-      assert.ok(m.$isValid('_id'));
-      assert.ifError(m.validateSync());
-      await m.validate();
-    });
-
-    it('cast errors persist across validate() calls (gh-2766)', async function() {
-      const db = start();
-      const testSchema = new Schema({ name: String });
-      const M = db.model('Test', testSchema);
-
-      const m = new M({ _id: 'this is not a valid _id' });
-      assert.ok(!m.$isValid('_id'));
-      const error = await m.validate().then(() => null, err => err);
-
-      assert.ok(error);
-      assert.equal(error.errors['_id'].name, 'CastError');
-      const error2 = await m.validate().then(() => null, err => err);
-
-      assert.ok(error2);
-      assert.equal(error2.errors['_id'].name, 'CastError');
-
-      const err1 = m.validateSync();
-      const err2 = m.validateSync();
-      assert.equal(err1.errors['_id'].name, 'CastError');
-      assert.equal(err2.errors['_id'].name, 'CastError');
-      await db.close();
-    });
-
-    it('returns a promise when there are no validators', function(done) {
-      let schema = null;
-
-      schema = new Schema({ _id: String });
-
-      const M = db.model('Test', schema);
-      const m = new M();
-
-      const promise = m.validate();
-      promise.then(function() {
-        clearTimeout(timeout);
-        done();
-      });
-
-      const timeout = setTimeout(function() {
-        db.close();
-        throw new Error('Promise not fulfilled!');
-      }, 500);
-    });
-
-    describe('works on arrays', function() {
-      it('with required', async function() {
-        const schema = new Schema({
-          name: String,
-          arr: { type: [], required: true }
-        });
-        const M = db.model('Test', schema);
-        const m = new M({ name: 'gh1109-1', arr: null });
-        try {
-          await m.save();
-
-          assert.ok(false);
-        } catch (error) {
-          assert.ok(/Path `arr` is required/.test(error));
-        }
-
-        m.arr = null;
-        try {
-          await m.save();
-
-          assert.ok(false);
-        } catch (error) {
-          assert.ok(/Path `arr` is required/.test(error));
-        }
-
-        m.arr = [];
-        m.arr.push('works');
-        await m.save();
-      });
-
-      it('with custom validator', async function() {
-        let called = false;
-
-        function validator(val) {
-          called = true;
-          return val && val.length > 1;
-        }
-
-        const validate = [validator, 'BAM'];
-
-        const schema = new Schema({
-          arr: { type: [], validate: validate }
-        });
-
-        const M = db.model('Test', schema);
-        const m = new M({ name: 'gh1109-2', arr: [1] });
-        assert.equal(called, false);
-        try {
-          await m.save();
-          throw new Error('Should not have succeeded');
-        } catch (err) {
-          assert.equal(String(err), 'ValidationError: arr: BAM');
-          assert.equal(called, true);
-          m.arr.push(2);
-          called = false;
-          await m.save();
-          assert.equal(called, true);
-        }
-      });
-
-      it('with both required + custom validator', async function() {
-        function validator(val) {
-          return val && val.length > 1;
-        }
-
-        const validate = [validator, 'BAM'];
-
-        const schema = new Schema({
-          arr: { type: [], required: true, validate: validate }
-        });
-
-        const M = db.model('Test', schema);
-        const m = new M({ name: 'gh1109-3', arr: null });
-        try {
-          await m.save();
-          throw new Error('Should not get here');
-        } catch (err) {
-          assert.equal(err.errors.arr.message, 'Path `arr` is required.');
-        }
-
-        m.arr = [{ nice: true }];
-        try {
-          await m.save();
-          throw new Error('Should not get here');
-        } catch (err) {
-          assert.equal(String(err), 'ValidationError: arr: BAM');
-        }
-
-        m.arr.push(95);
-        await m.save();
-      });
-    });
-
-    it('validator should run only once gh-1743', async function() {
-      let count = 0;
-
-      const Control = new Schema({
-        test: {
-          type: String,
-          validate: function() {
-            count++;
-            return true;
-          }
-        }
-      });
-      const PostSchema = new Schema({
-        controls: [Control]
-      });
-
-      const Post = db.model('BlogPost', PostSchema);
-
-      const post = new Post({
-        controls: [{
-          test: 'xx'
-        }]
-      });
-
-      await post.save();
-
-      assert.equal(count, 1);
-    });
-
-    it('validator should run only once per sub-doc gh-1743', async function() {
-      this.timeout(4500);
-
-      let count = 0;
-      const db = start();
-
-      const Control = new Schema({
-        test: {
-          type: String,
-          validate: function() {
-            count++;
-          }
-        }
-      });
-      const PostSchema = new Schema({
-        controls: [Control]
-      });
-
-      const Post = db.model('BlogPost', PostSchema);
-
-      const post = new Post({
-        controls: [
-          { test: 'xx' },
-          { test: 'yy' }
-        ]
-      });
-
-      await post.save();
-
-      assert.equal(count, post.controls.length);
-      await db.close();
-    });
-  });
-
-  it('#invalidate', async function() {
-    let InvalidateSchema = null;
-    let Post = null;
-    let post = null;
-
-    InvalidateSchema = new Schema({ prop: { type: String } },
-      { strict: false });
-
-    Post = db.model('Test', InvalidateSchema);
-    post = new Post();
-    post.set({ baz: 'val' });
-    const _err = post.invalidate('baz', 'validation failed for path {PATH}',
-      'val', 'custom error');
-    assert.ok(_err instanceof ValidationError);
-
-    try {
-      await post.save();
-      assert.ok(false);
-    } catch (err) {
-      assert.ok(err instanceof MongooseError);
-      assert.ok(err instanceof ValidationError);
-      assert.ok(err.errors.baz instanceof ValidatorError);
-      assert.equal(err.errors.baz.message, 'validation failed for path baz');
-      assert.equal(err.errors.baz.path, 'baz');
-      assert.equal(err.errors.baz.value, 'val');
-      assert.equal(err.errors.baz.kind, 'custom error');
-    }
-
-    await post.save();
   });
 
   describe('#equals', function() {
@@ -3799,6 +3513,23 @@ describe('document', function() {
         ]);
       });
 
+      it('includeChildren option does not include Buffer byte indexes', function() {
+        const Test = db.model('Test', new mongoose.Schema({
+          data: Buffer,
+          attachments: [{ data: Buffer }]
+        }));
+
+        const doc = new Test({ data: Buffer.alloc(3), attachments: [{ data: Buffer.alloc(3) }] });
+
+        assert.deepEqual(doc.modifiedPaths({ includeChildren: true }), [
+          'data',
+          'attachments',
+          'attachments.0',
+          'attachments.0.data'
+        ]);
+        assert.deepEqual(doc.attachments[0].modifiedPaths({ includeChildren: true }), ['data']);
+      });
+
       it('1 level down nested paths get marked modified on initial set (gh-7313) (gh-6944)', function() {
         const testSchema = new Schema({
           name: {
@@ -5031,6 +4762,41 @@ describe('document', function() {
       assert.strictEqual(receivedOptions.customOption, 'test456');
     });
 
+    it('tracks changes to the first subdocument added in a pre save hook on the parent', async function() {
+      const postSaveCalls = [];
+      const historySchema = new Schema({ message: String });
+      historySchema.post('save', function() {
+        postSaveCalls.push(this.message);
+      });
+
+      const userSchema = new Schema({
+        name: String,
+        history: [historySchema],
+        settings: new Schema({ theme: String }, { _id: false })
+      });
+      userSchema.pre('save', function() {
+        if (this.isModified('name')) {
+          this.history.push({ message: 'name: ' + this.name });
+        }
+        this.settings ??= { theme: 'light' };
+      });
+
+      const User = db.model('User', userSchema);
+
+      const user = await User.create({ name: 'John' });
+      assert.strictEqual(user.history[0].isNew, false);
+      assert.strictEqual(user.settings.isNew, false);
+      assert.deepStrictEqual(postSaveCalls, ['name: John']);
+
+      user.history[0].message = 'edited';
+      user.settings.theme = 'dark';
+      await user.save();
+
+      const fromDb = await User.findById(user._id).lean();
+      assert.deepStrictEqual(fromDb.history.map(({ message }) => message), ['edited']);
+      assert.deepStrictEqual(fromDb.settings, { theme: 'dark' });
+    });
+
     it('post hooks on array child subdocs run after save (gh-5085) (gh-6926)', function() {
       const subSchema = new Schema({
         val: String
@@ -6096,24 +5862,6 @@ describe('document', function() {
       });
     });
 
-    it('Disallows writing to __proto__ and other special properties', function() {
-      const schema = new mongoose.Schema({
-        name: String
-      }, { strict: false });
-
-      const Model = db.model('Test', schema);
-      const doc = new Model({ '__proto__.x': 'foo' });
-
-      assert.strictEqual(Model.x, void 0);
-      doc.set('__proto__.y', 'bar');
-
-      assert.strictEqual(Model.y, void 0);
-
-      doc.set('constructor.prototype.z', 'baz');
-
-      assert.strictEqual(Model.z, void 0);
-    });
-
     it('save() depopulates pushed arrays (gh-6048)', async function() {
       const blogPostSchema = new Schema({
         comments: [{
@@ -6750,6 +6498,48 @@ describe('document', function() {
       const doc = await Test.findOne({}).populate('sub.other');
       assert.strictEqual('Nicole', doc.sub.other.name);
 
+    });
+  });
+
+  describe('applying defaults when setting a nested path', function() {
+    it('reports the full path when a default function throws', async function() {
+      const schema = new Schema({
+        nested: {
+          a: { type: Number, default: () => { throw new Error('Oops'); } },
+          b: Number
+        }
+      });
+      const Test = db.model('Test', schema);
+
+      const doc = new Test({ nested: { b: 1 } });
+      const err = await doc.validate().then(() => null, err => err);
+
+      assert.deepStrictEqual(Object.keys(err.errors), ['nested.a']);
+      assert.equal(err.errors['nested.a'].message, 'Oops');
+    });
+
+    it('does not overwrite falsy primitives at intermediate nested paths', function() {
+      const schema = new Schema({
+        nested: { inner: { x: { type: Number, default: 1 } } }
+      });
+      const Test = db.model('Test', schema);
+
+      const doc = new Test({ nested: { inner: 0 } });
+
+      assert.deepStrictEqual(doc.toObject({ depopulate: true }).nested, { inner: 0 });
+    });
+
+    it('marks applied defaults as default when setting nested path on existing doc', function() {
+      const schema = new Schema({
+        nested: { flag: { type: Boolean, default: true }, other: Number }
+      });
+      const Test = db.model('Test', schema);
+      const doc = Test.hydrate({ _id: new DocumentObjectId(), nested: { flag: false, other: 1 } });
+
+      doc.set({ nested: { other: 2 } });
+
+      assert.strictEqual(doc.nested.flag, true);
+      assert.strictEqual(doc.$isDefault('nested.flag'), true);
     });
   });
 
@@ -7400,6 +7190,43 @@ describe('document', function() {
     });
   });
 
+  it('flattenDecimals option flattens documents and subdocuments with only primitive values (gh-16568)', function() {
+    const flatSchema = new Schema({ price: 'Decimal128' }, { versionKey: false });
+    const Flat = db.model('Test', flatSchema);
+    const flat = new Flat({
+      _id: new mongoose.Types.ObjectId('0'.repeat(24)),
+      price: '2.72'
+    });
+    assert.deepStrictEqual(flat.toObject({ flattenDecimals: true }), {
+      _id: new mongoose.Types.ObjectId('0'.repeat(24)),
+      price: { $numberDecimal: '2.72' }
+    });
+    assert.deepStrictEqual(flat.toJSON({ flattenDecimals: true }), {
+      _id: new mongoose.Types.ObjectId('0'.repeat(24)),
+      price: { $numberDecimal: '2.72' }
+    });
+
+    const tieredSchema = new Schema({
+      price: 'Decimal128',
+      tiers: [new Schema({ rate: 'Decimal128' }, { _id: false })]
+    }, { versionKey: false });
+    const Tiered = db.model('Test2', tieredSchema);
+    const tiered = new Tiered({
+      _id: new mongoose.Types.ObjectId('1'.repeat(24)),
+      price: '2.72',
+      tiers: [{ rate: '0.3' }]
+    });
+    assert.deepStrictEqual(tiered.toObject({ flattenDecimals: true }), {
+      _id: new mongoose.Types.ObjectId('1'.repeat(24)),
+      price: { $numberDecimal: '2.72' },
+      tiers: [{ rate: { $numberDecimal: '0.3' } }]
+    });
+
+    // Without the option, Decimal128 instances are returned as before
+    assert.ok(flat.toObject().price instanceof mongoose.Types.Decimal128);
+    assert.ok(tiered.toObject().tiers[0].rate instanceof mongoose.Types.Decimal128);
+  });
+
   describe('`flattenUUIDs` option (gh-15021)', function() {
     it('converts UUIDs to strings in toObject()', function() {
       // Arrange
@@ -7558,57 +7385,6 @@ describe('document', function() {
     const errors = model.validateSync().errors;
     const keys = Object.keys(errors).sort();
     assert.deepEqual(keys, ['colors.0.hex', 'colors.1.name']);
-  });
-
-  it('handles fake constructor (gh-7290)', async function() {
-    const TestSchema = new Schema({ test: String });
-
-    const TestModel = db.model('Test', TestSchema);
-
-    const badQuery = {
-      test: {
-        length: 1e10,
-        constructor: {
-          name: 'Array'
-        }
-      }
-    };
-
-
-    let err = await TestModel.findOne(badQuery).then(() => null, e => e);
-    assert.equal(err.name, 'CastError', err.stack);
-
-    err = await TestModel.updateOne(badQuery, { name: 'foo' }).
-      then(() => null, err => err);
-    assert.equal(err.name, 'CastError', err.stack);
-
-    err = await TestModel.updateOne({}, badQuery).then(() => null, e => e);
-    assert.equal(err.name, 'CastError', err.stack);
-
-    err = await TestModel.deleteOne(badQuery).then(() => null, e => e);
-    assert.equal(err.name, 'CastError', err.stack);
-  });
-
-  it('handles fake __proto__ (gh-7290)', async function() {
-    const TestSchema = new Schema({ test: String, name: String });
-
-    const TestModel = db.model('Test', TestSchema);
-
-    const badQuery = JSON.parse('{"test":{"length":1000000000,"__proto__":[]}}');
-
-
-    let err = await TestModel.findOne(badQuery).then(() => null, e => e);
-    assert.equal(err.name, 'CastError', err.stack);
-
-    err = await TestModel.updateOne(badQuery, { name: 'foo' }).
-      then(() => null, err => err);
-    assert.equal(err.name, 'CastError', err.stack);
-
-    err = await TestModel.updateOne({}, badQuery).then(() => null, e => e);
-    assert.equal(err.name, 'CastError', err.stack);
-
-    err = await TestModel.deleteOne(badQuery).then(() => null, e => e);
-    assert.equal(err.name, 'CastError', err.stack);
   });
 
   it('cast error with string path set to array in db (gh-7619)', async function() {
@@ -7785,6 +7561,48 @@ describe('document', function() {
     doc.set('photos.0.foo', 'bar');
     assert.equal(doc.p[0].foo, 'bar');
     assert.equal(doc.get('photos.0.foo'), 'bar');
+  });
+
+  it('set() underneath alias marks the aliased path modified', async function() {
+    const schema = new Schema({
+      sub: { type: new Schema({ x: String }, { _id: false }), alias: 's' },
+      mixed: { type: Schema.Types.Mixed, alias: 'm' }
+    });
+    const Test = db.model('Test', schema);
+
+    const { _id } = await Test.create({ sub: { x: 'a' }, mixed: { y: 1 } });
+    const doc = await Test.findById(_id);
+    doc.set('s.x', 'b');
+    doc.set('m.y', 2);
+    assert.deepStrictEqual(doc.modifiedPaths().sort(), ['mixed', 'mixed.y', 'sub', 'sub.x']);
+    await doc.save();
+
+    const rawDoc = await Test.collection.findOne({ _id });
+    assert.deepStrictEqual(rawDoc.sub, { x: 'b' });
+    assert.deepStrictEqual(rawDoc.mixed, { y: 2 });
+  });
+
+  it('set() marks a null ancestor modified if it can\'t create the ancestor', async function() {
+    const Test = db.model('Test', new Schema({ name: String }));
+
+    const { insertedId } = await Test.collection.insertOne({ adhoc: { a: null } });
+    const doc = await Test.findById(insertedId);
+    // `set()` can't create `adhoc.a` because `adhoc.a` isn't in the schema, so
+    // `save()` needs to overwrite `adhoc.a` rather than set `adhoc.a.b`
+    doc.set('adhoc.a.b', 1, { strict: false });
+    assert.deepStrictEqual(doc.modifiedPaths(), ['adhoc', 'adhoc.a']);
+    await doc.save();
+
+    const rawDoc = await Test.collection.findOne({ _id: insertedId });
+    assert.deepStrictEqual(rawDoc.adhoc, { a: { b: 1 } });
+  });
+
+  it('set(null, path) sets path to null', function() {
+    const Test = db.model('Test', new Schema({ name: String }));
+
+    const doc = new Test({ name: 'test' });
+    doc.set(null, 'name');
+    assert.strictEqual(doc.name, null);
   });
 
   it('get() with getters: false (gh-7233)', function() {
@@ -8573,64 +8391,6 @@ describe('document', function() {
     await doc.save();
   });
 
-  it('only calls validator once on mixed validator (gh-8067)', function() {
-    let called = 0;
-    function validator() {
-      ++called;
-      return true;
-    }
-
-    const itemArray = new Schema({
-      timer: {
-        time: {
-          type: {},
-          validate: {
-            validator: validator
-          }
-        }
-      }
-    });
-
-    const schema = new Schema({
-      items: [itemArray]
-    });
-    const Model = db.model('Test', schema);
-
-    const obj = new Model({
-      items: [
-        { timer: { time: { type: { hours: 24, allowed: true } } } }
-      ]
-    });
-
-    obj.validateSync();
-    assert.equal(called, 1);
-  });
-
-  it('only calls validator once on nested mixed validator (gh-8117)', function() {
-    const called = [];
-    const Model = db.model('Test', Schema({
-      name: { type: String },
-      level1: {
-        level2: {
-          type: Object,
-          validate: {
-            validator: v => {
-              called.push(v);
-              return true;
-            }
-          }
-        }
-      }
-    }));
-
-    const doc = new Model({ name: 'bob' });
-    doc.level1 = { level2: { a: 'one', b: 'two', c: 'three' } };
-    return doc.validate().then(() => {
-      assert.equal(called.length, 1);
-      assert.deepEqual(called[0], { a: 'one', b: 'two', c: 'three' });
-    });
-  });
-
   it('handles populate() with custom type that does not cast to doc (gh-8062)', async function() {
     class Gh8062 extends mongoose.SchemaType {
       cast(val) {
@@ -8887,30 +8647,6 @@ describe('document', function() {
     doc = new Model({ num: 2 });
     err = doc.validateSync();
     assert.ifError(err);
-  });
-
-  it('support `pathsToValidate()` option for `validate()` (gh-7587)', async function() {
-    const schema = Schema({
-      name: {
-        type: String,
-        required: true
-      },
-      age: {
-        type: Number,
-        required: true
-      },
-      rank: String
-    });
-    const Model = db.model('Test', schema);
-
-
-    const doc = new Model({});
-
-    let err = await doc.validate(['name', 'rank']).catch(err => err);
-    assert.deepEqual(Object.keys(err.errors), ['name']);
-
-    err = await doc.validate(['age', 'rank']).catch(err => err);
-    assert.deepEqual(Object.keys(err.errors), ['age']);
   });
 
   it('array push with $position (gh-14244) (gh-4322)', async function() {
@@ -9365,23 +9101,6 @@ describe('document', function() {
 
     doc = await Test.findById(doc);
     assert.equal(doc.nested.status, 'Pending');
-  });
-
-  it('handles validating single nested paths when specified in `pathsToValidate` (gh-8626)', function() {
-    const nestedSchema = Schema({
-      name: { type: String, validate: v => v.length > 2 },
-      age: { type: Number, validate: v => v < 200 }
-    });
-    const schema = Schema({ nested: nestedSchema });
-
-    mongoose.deleteModel(/Test/);
-    const Model = mongoose.model('Test', schema);
-
-    const doc = new Model({ nested: { name: 'a', age: 9001 } });
-    return doc.validate(['nested.name']).then(() => assert.ok(false), err => {
-      assert.ok(err.errors['nested.name']);
-      assert.ok(!err.errors['nested.age']);
-    });
   });
 
   it('copies immutable fields when constructing new doc from old doc (gh-8642)', function() {
@@ -10323,6 +10042,19 @@ describe('document', function() {
     assert.strictEqual(objB.prop.prop, 1);
   });
 
+  it('handles setting a circular POJO containing a nested path document (gh-16530)', function() {
+    const Model = db.model('Test', new Schema({ a: { b: { x: Number } } }));
+    const doc = Model.hydrate({ a: { b: { x: 1 } } });
+    const value = { b: doc.a.b };
+    value.circular = value;
+
+    doc.set('a', value);
+
+    assert.deepStrictEqual(doc.a.b.toObject(), { x: 1 });
+    assert.ifError(doc.validateSync());
+    assert.strictEqual(value.circular, value);
+  });
+
   it('sets fields after an undefined field (gh-9585)', function() {
     const personSchema = new Schema({
       items: { type: Array },
@@ -11158,35 +10890,6 @@ describe('document', function() {
         assert.equal(user.get, 12);
       });
 
-      it('does not access special properties with noDottedPath', () => {
-        const userSchema = new Schema({ name: String });
-        const User = db.model('DocGetNoDottedSpecialProperties', userSchema);
-        const user = new User({ name: 'test' });
-
-        assert.equal(user.get('__proto__', null, { noDottedPath: true }), void 0);
-        assert.equal(user.get('constructor', null, { noDottedPath: true }), void 0);
-        assert.equal(user.get('prototype', null, { noDottedPath: true }), void 0);
-      });
-
-      it('does not access special properties when applying virtuals to nested paths', () => {
-        const userSchema = new Schema({ name: String });
-        const User = db.model('DocGetNestedSpecialProperties', userSchema);
-        const user = new User({ name: 'test' });
-
-        assert.equal(user.get('__proto__', null, { virtuals: true }), void 0);
-        assert.equal(user.get('constructor', null, { virtuals: true }), void 0);
-        assert.equal(user.get('prototype', null, { virtuals: true }), void 0);
-      });
-
-      it('does not traverse through special properties', () => {
-        const userSchema = new Schema({ name: String });
-        const User = db.model('DocGetSpecialPropertyPaths', userSchema);
-        const user = new User({ name: 'test' });
-
-        assert.equal(user.get('__proto__.constructor'), void 0);
-        assert.equal(user.get('constructor.prototype'), void 0);
-        assert.equal(user.get('name.__proto__'), void 0);
-      });
     });
   });
 
@@ -11251,159 +10954,6 @@ describe('document', function() {
       assert.equal(obj.answer, null);
       assert.equal(obj.nested.hello, 'world');
     });
-  });
-  describe('validation `pathsToSkip` (gh-10230)', () => {
-    it('support `pathsToSkip` option for `Document#validate()`', async function() {
-
-      const User = getUserModel();
-      const user = new User();
-
-      const err1 = await user.validate({ pathsToSkip: ['age'] }).then(() => null, err => err);
-      assert.deepEqual(Object.keys(err1.errors), ['name']);
-
-      const err2 = await user.validate({ pathsToSkip: ['name'] }).then(() => null, err => err);
-      assert.deepEqual(Object.keys(err2.errors), ['age']);
-    });
-
-    it('support `pathsToSkip` option for `Document#validate()`', async function() {
-
-      const User = getUserModel();
-      const user = new User();
-
-      const err1 = await user.validate({ pathsToSkip: ['age'] }).then(() => null, err => err);
-      assert.deepEqual(Object.keys(err1.errors), ['name']);
-
-      const err2 = await user.validate({ pathsToSkip: ['name'] }).then(() => null, err => err);
-      assert.deepEqual(Object.keys(err2.errors), ['age']);
-    });
-
-    it('support `pathsToSkip` option for `Document#validateSync()`', () => {
-      const User = getUserModel();
-
-      const user = new User();
-
-      const err1 = user.validateSync({ pathsToSkip: ['age'] });
-      assert.deepEqual(Object.keys(err1.errors), ['name']);
-
-      const err2 = user.validateSync({ pathsToSkip: ['name'] });
-      assert.deepEqual(Object.keys(err2.errors), ['age']);
-    });
-
-    it('support `pathsToSkip` option for `Model.validate()`', async function() {
-      const User = getUserModel();
-      const err1 = await User.validate({}, { pathsToSkip: ['age'] }).then(() => null, err => err);
-      assert.deepEqual(Object.keys(err1.errors), ['name']);
-
-      const err2 = await User.validate({}, { pathsToSkip: ['name'] }).then(() => null, err => err);
-      assert.deepEqual(Object.keys(err2.errors), ['age']);
-    });
-
-    it('`pathsToSkip` accepts space separated paths', async() => {
-      const userSchema = Schema({
-        name: { type: String, required: true },
-        age: { type: Number, required: true },
-        country: { type: String, required: true },
-        rank: { type: String, required: true }
-      });
-
-      const User = db.model('User', userSchema);
-
-      const user = new User({ name: 'Sam', age: 26 });
-
-      const err1 = user.validateSync({ pathsToSkip: 'country rank' });
-      assert.ok(err1 == null);
-
-      const err2 = await user.validate({ pathsToSkip: 'country rank' }).then(() => null, err => err);
-      assert.ok(err2 == null);
-    });
-
-
-    function getUserModel() {
-      const userSchema = Schema({
-        name: { type: String, required: true },
-        age: { type: Number, required: true },
-        rank: String
-      });
-
-      const User = db.model('User', userSchema);
-      return User;
-    }
-
-  });
-
-  describe('validateSync()', () => {
-    afterEach(() => sinon.restore());
-
-    it('emits a deprecation warning', () => {
-      // Arrange
-      const { User, getWarningCalls } = createTestContext();
-      const user = new User({ name: 'Sam' });
-
-      // Act
-      user.validateSync();
-
-      // Assert
-      const calls = getWarningCalls();
-      assert.strictEqual(calls.length, 1);
-      assert.ok(calls[0].args[0].includes('`Document.prototype.validateSync()` is deprecated'));
-    });
-
-    it('does not emit a deprecation warning for internal bulkSave() validation', async() => {
-      // Arrange
-      const { User, getWarningCalls } = createTestContext();
-      const user = new User();
-
-      // Act
-      const err = await User.bulkSave([user]).then(() => null, err => err);
-
-      // Assert
-      assert.ok(err);
-      assert.strictEqual(err.name, 'ValidationError');
-      assert.strictEqual(getWarningCalls().length, 0);
-    });
-
-    it('emits one deprecation warning when validating subdocuments and unions', () => {
-      // Arrange
-      const { User, getWarningCalls } = createTestContext();
-      const user = new User({
-        name: 'Sam',
-        address: {},
-        offices: [{}, {}],
-        preference: {}
-      });
-
-      // Act
-      const err = user.validateSync();
-
-      // Assert
-      assert.ok(err);
-      assert.ok(err.errors['address.city']);
-      assert.ok(err.errors['offices.0.city']);
-      assert.ok(err.errors['offices.1.city']);
-      assert.ok(err.errors['preference.score']);
-      assert.strictEqual(getWarningCalls().length, 1);
-    });
-
-    function createTestContext() {
-      sinon.stub(utils, 'warn');
-      const addressSchema = Schema({ city: { type: String, required: true } });
-      const officeSchema = Schema({ city: { type: String, required: true } });
-      const preferenceSchema = Schema({ score: { type: Number, required: true } });
-      const User = db.model('ValidateSyncWarning', Schema({
-        name: { type: String, required: true },
-        address: addressSchema,
-        offices: [officeSchema],
-        preference: {
-          type: 'Union',
-          of: [preferenceSchema, Number]
-        }
-      }));
-
-      return {
-        User,
-        getWarningCalls: () => utils.warn.getCalls()
-      };
-    }
   });
 
   it('skips recursive merging (gh-9121)', function() {
@@ -13670,34 +13220,175 @@ describe('document', function() {
     assert.deepStrictEqual(doc.nested.modifiedPaths(), []);
   });
 
-  it('avoids prototype pollution on init', async function() {
-    const Example = db.model('Example', new Schema({ hello: String }));
+  it('treats document internals like `$__` and `_doc` in stored data as plain data', async function() {
+    const Strict = db.model('Test', new Schema({ name: String, nested: { name: String }, mixed: {} }));
+    const Loose = db.model('Test2', new Schema({ name: String }, { strict: false }), Strict.collection.collectionName);
 
-    const example = await new Example({ hello: 'world!' }).save();
-    await Example.findByIdAndUpdate(example._id, {
-      $rename: {
-        hello: '__proto__.polluted'
-      }
+    await Strict.collection.insertOne({
+      name: 'test',
+      nested: { name: 'nested', $__: 1 },
+      mixed: { $__: 1, _doc: { name: 'inner' } },
+      other: { $__: 1 },
+      $__: { strictMode: false },
+      $isNew: true,
+      isNew: true
     });
 
-    // this is what causes the pollution
-    await Example.find();
+    const doc = await Strict.findOne();
+    assert.strictEqual(doc.name, 'test');
+    assert.strictEqual(doc.nested.name, 'nested');
+    assert.strictEqual(doc.$isNew, false);
+    assert.deepStrictEqual(doc.toObject().mixed, { $__: 1, _doc: { name: 'inner' } });
 
-    const test = {};
-    assert.strictEqual(test.polluted, undefined);
-    assert.strictEqual(Object.prototype.polluted, undefined);
+    const looseDoc = await Loose.findOne();
+    assert.strictEqual(looseDoc.name, 'test');
+    assert.strictEqual(looseDoc.$isNew, false);
+    assert.strictEqual(looseDoc.isNew, false);
+    assert.strictEqual(looseDoc.$__.strictMode, false);
+    assert.ok(looseDoc.$__.activePaths);
+    const obj = looseDoc.toObject();
+    assert.deepStrictEqual(obj.other, { $__: 1 });
+    assert.deepStrictEqual(obj.$__, { strictMode: false });
 
-    const example2 = await new Example({ hello: 'world!' }).save();
-    await Example.findByIdAndUpdate(example2._id, {
-      $rename: {
-        hello: 'constructor.polluted'
-      }
+    const newDoc = new Loose(JSON.parse('{"name":"test","_doc":{"name":"fake"},"isNew":false}'));
+    assert.strictEqual(newDoc.name, 'test');
+    assert.strictEqual(newDoc.$isNew, true);
+    assert.deepStrictEqual(newDoc.toObject()._doc, { name: 'fake' });
+  });
+
+  it('casts values that contain Mongoose markers like `$__` rather than trusting them', async function() {
+    const Test = db.model('Test', new Schema({ age: Number, isAdmin: Boolean, buf: Buffer, mixed: {} }));
+
+    const doc = Test.hydrate(JSON.parse('{"age":{"$__":{"wasPopulated":{"value":1}}},"isAdmin":{"$__":{"wasPopulated":true}}}'));
+    assert.strictEqual(doc.age, undefined);
+    assert.strictEqual(doc.isAdmin, undefined);
+    assert.ok(doc.$__.validationError.errors['age']);
+    assert.ok(doc.$__.validationError.errors['isAdmin']);
+
+    const doc2 = new Test({
+      buf: JSON.parse('{"isMongooseBuffer":true}'),
+      mixed: JSON.parse('{"$__":1,"_doc":{"name":"test"},"map":{"$isMongooseMap":true}}')
+    });
+    const err = await doc2.validate().then(() => null, err => err);
+    assert.ok(err.errors['buf']);
+    assert.deepStrictEqual(doc2.toObject().mixed, { $__: 1, _doc: { name: 'test' }, map: { $isMongooseMap: true } });
+  });
+
+  it('does not copy nested keys onto the top-level document with strict: false', function() {
+    const Loose = db.model('Test', new Schema({ name: String }, { strict: false }));
+
+    const doc = Loose.hydrate({ name: 'test', other: { save: { x: 1 }, inner: { y: 2 } } });
+    assert.strictEqual(typeof doc.save, 'function');
+    assert.strictEqual(doc.inner, undefined);
+    assert.deepStrictEqual(doc.toObject().other, { save: { x: 1 }, inner: { y: 2 } });
+  });
+
+  it('sets nested paths to objects that contain `$__isNested`', function() {
+    const Test = db.model('Test', new Schema({ nested: { a: String } }));
+
+    const doc = new Test({});
+    doc.nested = JSON.parse('{"$__isNested":true,"a":"b"}');
+    assert.strictEqual(doc.nested.a, 'b');
+  });
+
+  it('sets dotted paths underneath objects that contain `$__`', function() {
+    const Test = db.model('Test', new Schema({ mixed: {} }));
+
+    const doc = Test.hydrate({ mixed: { $__: 1, foo: { a: 1 } } });
+    doc.set('mixed.foo.b', 2);
+    assert.deepStrictEqual(doc.toObject().mixed, { $__: 1, foo: { a: 1, b: 2 } });
+  });
+
+  it('sets dotted paths 3+ levels deep underneath a single nested subdocument (gh-16690)', async function() {
+    const settingsSchema = new Schema({
+      plan: String,
+      byoc: { telegram: { bot_token: String } }
+    }, { _id: false });
+    const Test = db.model('Test', new Schema({
+      settings: { type: settingsSchema, default: () => ({ plan: 'free', byoc: {} }) },
+      items: [settingsSchema]
+    }));
+
+    const doc = new Test({});
+    doc.set('settings.byoc.telegram.bot_token', 'new');
+    assert.strictEqual(doc.settings.byoc.telegram.bot_token, 'new');
+    assert.deepStrictEqual(doc.toObject().settings, { plan: 'free', byoc: { telegram: { bot_token: 'new' } } });
+
+    doc.set('items', [{ plan: 'free' }]);
+    doc.set('items.0.byoc.telegram.bot_token', 'item');
+    assert.strictEqual(doc.items[0].byoc.telegram.bot_token, 'item');
+
+    await doc.save();
+    const { _id } = doc;
+    const fromDb = await Test.findById(_id);
+    fromDb.set('settings.byoc.telegram.bot_token', 'updated');
+    assert.ok(fromDb.isModified('settings.byoc.telegram.bot_token'));
+    await fromDb.save();
+
+    const stored = await Test.findById(_id).lean();
+    assert.strictEqual(stored.settings.byoc.telegram.bot_token, 'updated');
+    assert.strictEqual(stored.items[0].byoc.telegram.bot_token, 'item');
+
+    // Inherited properties underneath nested paths are still skipped
+    fromDb.set('settings.byoc.toObject.polluted', 'yes');
+    fromDb.set('settings.byoc.$__schema.polluted', 'yes');
+    assert.strictEqual(mongoose.Document.prototype.toObject.polluted, undefined);
+    assert.strictEqual(settingsSchema.polluted, undefined);
+  });
+
+  it('sets dotted paths through a document array element into nested paths (gh-16698)', function() {
+    const itemSchema = new Schema({ name: String, a: { b: { c: { d: Number } } } });
+    const Test = db.model('Test', new Schema({ items: [itemSchema] }));
+    const hydrated = () => Test.hydrate({
+      _id: new mongoose.Types.ObjectId(),
+      items: [{ _id: new mongoose.Types.ObjectId(), name: 'x', a: { b: { c: { d: 1 } } } }]
     });
 
-    await Example.find();
-    const test2 = {};
-    assert.strictEqual(test2.constructor.polluted, undefined);
-    assert.strictEqual(Object.polluted, undefined);
+    const leaf = hydrated();
+    leaf.set('items.0.a.b.c.d', 2);
+    assert.ok(leaf.isModified('items.0.a.b.c.d'));
+    assert.deepStrictEqual(leaf.toObject().items[0].a, { b: { c: { d: 2 } } });
+
+    const nested = hydrated();
+    nested.set('items.0.a.b.c', { d: 2 });
+    assert.deepStrictEqual(nested.toObject().items[0].a, { b: { c: { d: 2 } } });
+  });
+
+  it('sets dotted paths 3+ levels deep underneath a single nested subdocument (gh-16690)', async function() {
+    const settingsSchema = new Schema({
+      plan: String,
+      byoc: { telegram: { bot_token: String } }
+    }, { _id: false });
+    const Test = db.model('Test', new Schema({
+      settings: { type: settingsSchema, default: () => ({ plan: 'free', byoc: {} }) },
+      items: [settingsSchema]
+    }));
+
+    const doc = new Test({});
+    doc.set('settings.byoc.telegram.bot_token', 'new');
+    assert.strictEqual(doc.settings.byoc.telegram.bot_token, 'new');
+    assert.deepStrictEqual(doc.toObject().settings, { plan: 'free', byoc: { telegram: { bot_token: 'new' } } });
+
+    doc.set('items', [{ plan: 'free' }]);
+    doc.set('items.0.byoc.telegram.bot_token', 'item');
+    assert.strictEqual(doc.items[0].byoc.telegram.bot_token, 'item');
+
+    await doc.save();
+    const { _id } = doc;
+    const fromDb = await Test.findById(_id);
+    fromDb.set('settings.byoc.telegram.bot_token', 'updated');
+    assert.ok(fromDb.isModified('settings.byoc.telegram.bot_token'));
+    await fromDb.save();
+
+    const stored = await Test.findById(_id).lean();
+    assert.strictEqual(stored.settings.byoc.telegram.bot_token, 'updated');
+    assert.strictEqual(stored.items[0].byoc.telegram.bot_token, 'item');
+
+    // Inherited properties underneath nested paths are still skipped
+    fromDb.set('settings.byoc.toObject.polluted', 'yes');
+    fromDb.set('settings.byoc.$__schema.polluted', 'yes');
+    assert.strictEqual(mongoose.Document.prototype.toObject.polluted, undefined);
+    assert.strictEqual(settingsSchema.polluted, undefined);
   });
 
   it('does not modify array when calling getters (gh-13748)', async function() {
@@ -14486,124 +14177,6 @@ describe('document', function() {
 
     const savedDoc = await MainModel.findById(doc.id).orFail();
     assert.strictEqual(savedDoc.sub, undefined);
-  });
-
-  it('validate supports validateAllPaths', async function() {
-    const schema = new mongoose.Schema({
-      name: {
-        type: String,
-        validate: v => !!v
-      },
-      age: {
-        type: Number,
-        validate: v => v == null || v < 200
-      },
-      subdoc: {
-        type: new Schema({
-          url: String
-        }, { _id: false }),
-        validate: v => v == null || v.url.length > 0
-      },
-      docArr: [{
-        subprop: {
-          type: String,
-          validate: v => v == null || v.length > 0
-        }
-      }]
-    });
-
-    const TestModel = db.model('Test', schema);
-
-    const doc = await TestModel.create({});
-    doc.name = '';
-    doc.age = 201;
-    doc.subdoc = { url: '' };
-    doc.docArr = [{ subprop: '' }];
-    await doc.save({ validateBeforeSave: false });
-    await doc.validate();
-
-    const err = await doc.validate({ validateAllPaths: true }).then(() => null, err => err);
-    assert.ok(err);
-    assert.equal(err.name, 'ValidationError');
-    assert.ok(err.errors['name']);
-    assert.ok(
-      err.errors['name'].message.includes('Validator failed for path `name` with value ``'),
-      err.errors['name'].message
-    );
-    assert.ok(err.errors['age']);
-    assert.ok(
-      err.errors['age'].message.includes('Validator failed for path `age` with value `201`'),
-      err.errors['age'].message
-    );
-    assert.ok(err.errors['subdoc']);
-    assert.ok(
-      err.errors['subdoc'].message.includes('Validator failed for path `subdoc` with value `{ url: \'\' }`'),
-      err.errors['subdoc'].message
-    );
-    assert.ok(err.errors['docArr.0.subprop']);
-    assert.ok(
-      err.errors['docArr.0.subprop'].message.includes('Validator failed for path `subprop` with value ``'),
-      err.errors['docArr.0.subprop'].message
-    );
-  });
-
-  it('validateSync() supports validateAllPaths', async function() {
-    const schema = new mongoose.Schema({
-      name: {
-        type: String,
-        validate: v => !!v
-      },
-      age: {
-        type: Number,
-        validate: v => v == null || v < 200
-      },
-      subdoc: {
-        type: new Schema({
-          url: String
-        }, { _id: false }),
-        validate: v => v == null || v.url.length > 0
-      },
-      docArr: [{
-        subprop: {
-          type: String,
-          validate: v => v == null || v.length > 0
-        }
-      }]
-    });
-
-    const TestModel = db.model('Test', schema);
-
-    const doc = await TestModel.create({});
-    doc.name = '';
-    doc.age = 201;
-    doc.subdoc = { url: '' };
-    doc.docArr = [{ subprop: '' }];
-    await doc.save({ validateBeforeSave: false });
-    await doc.validate();
-
-    const err = await doc.validateSync({ validateAllPaths: true });
-    assert.ok(err);
-    assert.equal(err.name, 'ValidationError');
-    assert.ok(err.errors['name']);
-    assert.ok(
-      err.errors['name'].message.includes('Validator failed for path `name` with value ``'),
-      err.errors['name'].message
-    );
-    assert.ok(err.errors['age']);
-    assert.ok(
-      err.errors['age'].message.includes('Validator failed for path `age` with value `201`'),
-      err.errors['age'].message
-    );
-    assert.ok(err.errors['subdoc']);
-    assert.ok(
-      err.errors['subdoc'].message.includes('Validator failed for path `subdoc` with value `{ url: \'\' }`'),
-      err.errors['subdoc'].message
-    );
-    assert.ok(err.errors['docArr.0.subprop']);
-    assert.ok(
-      err.errors['docArr.0.subprop'].message.includes('Validator failed for path `subprop` with value ``'),
-      err.errors['docArr.0.subprop'].message
-    );
   });
 
   it('minimize unsets property rather than setting to null (gh-14445)', async function() {

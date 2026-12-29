@@ -185,6 +185,40 @@ describe('insertMany()', function() {
     assert.ok(docs[1].updated_at);
   });
 
+  it('insertMany() with custom timestamp field names and timestamps option keeps user-provided values', async function() {
+    const schema = new Schema({ name: String }, {
+      timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' }
+    });
+    const User = db.model('User', schema);
+    const past = new Date('2020-01-01T00:00:00.000Z');
+
+    await User.insertMany([{ name: 'User1', created_at: past, updated_at: past }], { timestamps: true });
+    await User.insertMany([{ name: 'User2', created_at: past, updated_at: past }], {
+      timestamps: { createdAt: true, updatedAt: true }
+    });
+
+    const docs = await User.find().sort({ name: 1 });
+    assert.equal(docs.length, 2);
+    assert.equal(docs[0].created_at.valueOf(), past.valueOf());
+    assert.equal(docs[0].updated_at.valueOf(), past.valueOf());
+    assert.equal(docs[1].created_at.valueOf(), past.valueOf());
+    assert.equal(docs[1].updated_at.valueOf(), past.valueOf());
+  });
+
+  it('insertMany() keeps user-provided timestamps when getters return falsy values', async function() {
+    const schema = new Schema({
+      name: String,
+      created_at: { type: Date, get: () => undefined }
+    }, { timestamps: { createdAt: 'created_at', updatedAt: false } });
+    const User = db.model('User', schema);
+    const past = new Date('2020-01-01T00:00:00.000Z');
+
+    await User.insertMany([{ name: 'User1', created_at: past }]);
+
+    const doc = await User.findOne().lean();
+    assert.equal(doc.created_at.valueOf(), past.valueOf());
+  });
+
   it('insertMany() with nested timestamps (gh-12060)', async function() {
     const childSchema = new Schema({ name: { type: String } }, {
       _id: false,
@@ -551,6 +585,31 @@ describe('insertMany()', function() {
     assert.ok(!err.mongoose.validationErrors[0].errors['year']);
     assert.ok(err.mongoose.validationErrors[1].errors['year']);
     assert.ok(!err.mongoose.validationErrors[1].errors['name']);
+  });
+
+  it('insertMany() keeps WriteError instances in writeErrors with ordered false (gh-16607)', async function() {
+    const schema = new Schema({
+      name: { type: String, required: true, unique: true }
+    });
+    const Movie = db.model('Movie', schema);
+    await Movie.init();
+
+    const arr = [
+      { foo: 'The Phantom Menace' },
+      { name: 'The Empire Strikes Back' },
+      { name: 'The Empire Strikes Back' }
+    ];
+    const err = await Movie.insertMany(arr, { ordered: false }).then(() => null, err => err);
+
+    assert.ok(err);
+    assert.equal(err.writeErrors.length, 1);
+    const writeError = err.writeErrors[0];
+    assert.equal(writeError.constructor.name, 'WriteError');
+    assert.equal(writeError.code, 11000);
+    assert.equal(writeError.index, 2);
+    assert.ok(writeError.errmsg.includes('duplicate key'));
+    assert.equal(writeError.getOperation().name, 'The Empire Strikes Back');
+    assert.strictEqual(err.results[2], writeError);
   });
 
   it('insertMany() validation errors include index property with ordered false and rawResult', async function() {

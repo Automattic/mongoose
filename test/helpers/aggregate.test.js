@@ -92,4 +92,26 @@ describe('prepareDiscriminatorPipeline', function() {
       }
     ]);
   });
+
+  it('does not modify the original stage objects', function() {
+    const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
+
+    const match = { $match: { name: 'test' } };
+    const matchPipeline = [match];
+    prepareDiscriminatorPipeline(matchPipeline, fakeSchema);
+    assert.deepStrictEqual(matchPipeline, [{ $match: { name: 'test', __t: 'Child' } }]);
+    assert.deepStrictEqual(match, { $match: { name: 'test' } });
+
+    const geoNear = { $geoNear: { distanceField: 'd', query: { name: 'test' } } };
+    const geoNearPipeline = [geoNear];
+    prepareDiscriminatorPipeline(geoNearPipeline, fakeSchema);
+    assert.deepStrictEqual(geoNearPipeline, [{ $geoNear: { distanceField: 'd', query: { name: 'test', __t: 'Child' } } }]);
+    assert.deepStrictEqual(geoNear, { $geoNear: { distanceField: 'd', query: { name: 'test' } } });
+
+    const search = { $search: { text: { query: 'test', path: 'name' } } };
+    const searchPipeline = [search, match];
+    prepareDiscriminatorPipeline(searchPipeline, fakeSchema);
+    assert.deepStrictEqual(searchPipeline, [search, { $match: { name: 'test', __t: 'Child' } }]);
+    assert.deepStrictEqual(match, { $match: { name: 'test' } });
+  });
 });

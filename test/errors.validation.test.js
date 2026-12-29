@@ -249,6 +249,37 @@ describe('ValidationError', function() {
       const result = ValidatorError.prototype.formatMessage(message, props);
       assert.equal(result, 'I had eggs and bacon for breakfast');
     });
+
+    it('handles values without a callable toString (gh-16762)', function() {
+      const m = new mongoose.Mongoose();
+      const Test = m.model('Test', new m.Schema({ field: String }));
+      const value = { toString: 1 };
+
+      const doc = Test.hydrate({ field: value });
+      const err = doc.validateSync();
+
+      assert.ok(err);
+      assert.ok(err.errors.field instanceof m.Error.ValidatorError);
+      assert.ok(err.errors.field.reason instanceof m.Error.CastError);
+      assert.strictEqual(err.errors.field.value, value);
+      assert.match(err.errors.field.message, /Cast to string failed/);
+    });
+
+    it('skips stringifying properties whose placeholder is not in the message (gh-16763)', function() {
+      let toStringCalls = 0;
+      const value = { toString() { ++toStringCalls; return 'test'; } };
+
+      const result = ValidatorError.prototype.formatMessage('Path `{PATH}` is invalid', { path: 'name', value });
+
+      assert.equal(result, 'Path `name` is invalid');
+      assert.equal(toStringCalls, 0);
+    });
+
+    it('falls back to util.inspect() for values that cannot be converted to a string (gh-16762)', function() {
+      const result = ValidatorError.prototype.formatMessage('Value {VALUE} is invalid', { value: { toString: 1 } });
+
+      assert.equal(result, 'Value { toString: 1 } is invalid');
+    });
   });
 
   it('JSON.stringify() with message (gh-5309) (gh-9296)', function() {

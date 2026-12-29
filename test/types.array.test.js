@@ -114,6 +114,105 @@ describe('types array', function() {
       assert.equal(user.pets.indexOf(loki._id), 1);
       assert.equal(user.pets.indexOf(jane._id), 2);
     });
+
+    it('matches dates by value', function() {
+      const Test = db.model('Test', new Schema({ dates: [Date], mixed: [] }));
+      const doc = new Test({
+        dates: [new Date('2026-01-01'), new Date('2026-02-01')],
+        mixed: [new Date('2026-01-01').valueOf()]
+      });
+
+      assert.equal(doc.dates.indexOf(new Date('2026-01-01')), 0);
+      assert.equal(doc.dates.indexOf(new Date('2026-02-01')), 1);
+      assert.equal(doc.dates.indexOf(new Date('2026-03-01')), -1);
+      assert.equal(doc.dates.indexOf(new Date('2026-01-01'), 1), -1);
+      assert.equal(doc.dates.includes(new Date('2026-02-01')), true);
+      assert.equal(doc.mixed.indexOf(new Date('2026-01-01')), -1);
+    });
+
+    it('matches UUIDs by value', function() {
+      const Test = db.model('Test', new Schema({ ids: ['UUID'] }));
+      const uuid1 = '0a1b2c3d-0000-4000-8000-000000000001';
+      const uuid2 = '0a1b2c3d-0000-4000-8000-000000000002';
+      const doc = new Test({ ids: [uuid1, uuid2] });
+
+      assert.equal(doc.ids.indexOf(new mongoose.Types.UUID(uuid1)), 0);
+      assert.equal(doc.ids.indexOf(new mongoose.Types.UUID(uuid2)), 1);
+      assert.equal(doc.ids.indexOf(new mongoose.Types.UUID(uuid1), 1), -1);
+      assert.equal(doc.ids.indexOf(uuid2), 1);
+      assert.equal(doc.ids.includes(new mongoose.Types.UUID(uuid2)), true);
+    });
+
+    it('matches Decimal128, Double and Buffer values by value', function() {
+      const Test = db.model('Test', new Schema({
+        decimals: [Schema.Types.Decimal128],
+        doubles: [Schema.Types.Double],
+        buffers: [Buffer]
+      }));
+      const doc = new Test({
+        decimals: ['1.5', '2.5'],
+        doubles: [1.5, 2.5],
+        buffers: [Buffer.from([1]), Buffer.from([2])]
+      });
+
+      assert.equal(doc.decimals.indexOf(mongoose.Types.Decimal128.fromString('2.5')), 1);
+      assert.equal(doc.decimals.indexOf(mongoose.Types.Decimal128.fromString('1.5'), 1), -1);
+      assert.equal(doc.decimals.includes(mongoose.Types.Decimal128.fromString('3.5')), false);
+      assert.equal(doc.doubles.indexOf(new mongoose.Types.Double(2.5)), 1);
+      assert.equal(doc.doubles.includes(new mongoose.Types.Double(3.5)), false);
+      assert.equal(doc.buffers.indexOf(Buffer.from([2])), 1);
+      assert.equal(doc.buffers.includes(Buffer.from([3])), false);
+    });
+
+    it('matches Decimal128 values that are numerically equal but written differently', function() {
+      const Test = db.model('Test', new Schema({ decimals: [Schema.Types.Decimal128] }));
+      const doc = new Test({ decimals: ['1.50', '-0', '1E+3', '0.1000000000000000000000000000000001', 'NaN', '0E-10'] });
+      const { Decimal128 } = mongoose.Types;
+
+      assert.equal(doc.decimals.indexOf(Decimal128.fromString('1.5')), 0);
+      assert.equal(doc.decimals.indexOf(Decimal128.fromString('0')), 1);
+      assert.equal(doc.decimals.indexOf(Decimal128.fromString('1000')), 2);
+      assert.equal(doc.decimals.indexOf(Decimal128.fromString('-0'), 2), 5);
+      assert.equal(doc.decimals.indexOf(Decimal128.fromString('0.1')), -1);
+      assert.equal(doc.decimals.indexOf(Decimal128.fromString('NaN')), 4);
+    });
+
+    it('matches Double and Decimal128 values only against the same type', function() {
+      const Test = db.model('Test', new Schema({ mixed: [] }));
+      const { Decimal128, Double } = mongoose.Types;
+      const doc = new Test({ mixed: [4.5, '4.5', new Double(4.5), Decimal128.fromString('4.5')] });
+
+      assert.equal(doc.mixed.indexOf(new Double(4.5)), 2);
+      assert.equal(doc.mixed.indexOf(Decimal128.fromString('4.50')), 3);
+      // Numbers keep using loose equality for backwards compatibility
+      assert.equal(doc.mixed.indexOf('4.5'), 0);
+    });
+
+    it('matches NaN in Double arrays', function() {
+      const Test = db.model('Test', new Schema({ doubles: [Schema.Types.Double] }));
+      const doc = new Test({ doubles: [1.5, NaN] });
+
+      assert.equal(doc.doubles.indexOf(doc.doubles[1]), 1);
+      assert.equal(doc.doubles.indexOf(new mongoose.Types.Double(NaN)), 1);
+
+      doc.doubles.pull(NaN);
+      assert.deepStrictEqual(doc.doubles.map(v => v.valueOf()), [1.5]);
+    });
+
+    it('does not match Buffers with the same bytes but a different subtype', function() {
+      const Test = db.model('Test', new Schema({
+        uuids: [{ type: Buffer, subtype: 4 }],
+        buffers: [Buffer]
+      }));
+      const doc = new Test({ uuids: [Buffer.from([1])], buffers: [Buffer.from([1])] });
+      const other = new Test({ uuids: [Buffer.from([1])] });
+
+      assert.equal(doc.uuids.indexOf(doc.buffers[0]), -1);
+      assert.equal(doc.uuids.indexOf(Buffer.from([1])), -1);
+      assert.equal(doc.buffers.indexOf(doc.uuids[0]), -1);
+      assert.equal(doc.uuids.indexOf(other.uuids[0]), 0);
+      assert.equal(doc.buffers.indexOf(Buffer.from([1])), 0);
+    });
   });
 
   describe('includes()', function() {
@@ -281,6 +380,61 @@ describe('types array', function() {
       assert.strictEqual('two', doc.arr[1]);
       assert.strictEqual('three', doc.arr[2]);
 
+    });
+
+    it('keeps earlier pushed values when push() is called again with $each (gh-16618)', async function() {
+      const Test = db.model('Test', Schema({ nums: [Number] }));
+
+      const doc = await Test.create({ nums: [1, 2] });
+      doc.nums.push(3);
+      doc.nums.push({ $each: [4] });
+      doc.nums.push({ $each: [5, 6] });
+      assert.deepStrictEqual(doc.nums.$__getAtomics(), [['$push', { $each: [3, 4, 5, 6] }]]);
+      await doc.save();
+
+      const raw = await Test.collection.findOne({ _id: doc._id });
+      assert.deepStrictEqual(raw.nums, [1, 2, 3, 4, 5, 6]);
+    });
+
+    it('keeps earlier pushed subdocs when push() is called again with $each (gh-16618)', async function() {
+      const Test = db.model('Test', Schema({ docs: [{ n: Number }] }));
+
+      const doc = await Test.create({ docs: [{ n: 1 }, { n: 2 }] });
+      doc.docs.push({ n: 3 });
+      doc.docs.push({ $each: [{ n: 4 }] });
+      await doc.save();
+
+      const raw = await Test.collection.findOne({ _id: doc._id });
+      assert.deepStrictEqual(raw.docs.map(d => d.n), [1, 2, 3, 4]);
+    });
+
+    it('saves the whole array when two pushes cannot share one $push (gh-16618)', async function() {
+      const Test = db.model('Test', Schema({ nums: [Number] }));
+
+      const doc = await Test.create({ nums: [1, 2] });
+      doc.nums.push({ $each: [-1], $position: 0 });
+      doc.nums.push({ $each: [0], $position: 0 });
+      assert.deepStrictEqual(doc.nums.$__getAtomics(), [['$set', [0, -1, 1, 2]]]);
+      await doc.save();
+
+      let raw = await Test.collection.findOne({ _id: doc._id });
+      assert.deepStrictEqual(raw.nums, [0, -1, 1, 2]);
+
+      doc.nums.push({ $each: [-2], $position: 0 });
+      doc.nums.push(3);
+      assert.deepStrictEqual(doc.nums.$__getAtomics(), [['$set', [-2, 0, -1, 1, 2, 3]]]);
+      await doc.save();
+
+      raw = await Test.collection.findOne({ _id: doc._id });
+      assert.deepStrictEqual(raw.nums, [-2, 0, -1, 1, 2, 3]);
+
+      doc.nums.push(4);
+      doc.nums.push({ $each: [5], $slice: 10 });
+      assert.deepStrictEqual(doc.nums.$__getAtomics(), [['$set', [-2, 0, -1, 1, 2, 3, 4, 5]]]);
+      await doc.save();
+
+      raw = await Test.collection.findOne({ _id: doc._id });
+      assert.deepStrictEqual(raw.nums, [-2, 0, -1, 1, 2, 3, 4, 5]);
     });
   });
 
@@ -598,6 +752,81 @@ describe('types array', function() {
       assert.equal(doc.a.length, 0);
 
       assert.ok(doc.getChanges().$pullAll.a);
+    });
+
+    it('removes dates that are equal but not the same instance', async function() {
+      const Test = db.model('Test', new Schema({ dates: [Date] }));
+      const { _id } = await Test.create({
+        dates: [new Date('2026-01-01'), new Date('2026-02-01')]
+      });
+
+      const doc = await Test.findById(_id);
+      doc.dates.pull(new Date('2026-01-01'));
+      assert.deepStrictEqual(doc.dates.map(d => d.toISOString()), ['2026-02-01T00:00:00.000Z']);
+
+      // Mixing pull() and push() saves the whole array with $set, so a date
+      // that pull() left behind would be written back.
+      doc.dates.push(new Date('2026-03-01'));
+      await doc.save();
+
+      const { dates } = await Test.findById(_id).lean();
+      assert.deepStrictEqual(dates.map(d => d.toISOString()), [
+        '2026-02-01T00:00:00.000Z',
+        '2026-03-01T00:00:00.000Z'
+      ]);
+    });
+
+    it('removes UUIDs that are equal but not the same instance', async function() {
+      const Test = db.model('Test', new Schema({ ids: ['UUID'] }));
+      const uuid1 = '0a1b2c3d-0000-4000-8000-000000000001';
+      const uuid2 = '0a1b2c3d-0000-4000-8000-000000000002';
+      const uuid3 = '0a1b2c3d-0000-4000-8000-000000000003';
+      const { _id } = await Test.create({ ids: [uuid1, uuid2] });
+
+      const doc = await Test.findById(_id);
+      doc.ids.pull(uuid1);
+      assert.deepStrictEqual(doc.ids.map(id => id.toString()), [uuid2]);
+
+      // Mixing pull() and push() saves the whole array with $set, so a UUID
+      // that pull() left behind would be written back.
+      doc.ids.push(uuid3);
+      await doc.save();
+
+      const { ids } = await Test.findById(_id);
+      assert.deepStrictEqual(ids.map(id => id.toString()), [uuid2, uuid3]);
+    });
+
+    it('removes Decimal128, Double and Buffer values that are equal but not the same instance', async function() {
+      const Test = db.model('Test', new Schema({
+        decimals: [Schema.Types.Decimal128],
+        doubles: [Schema.Types.Double],
+        buffers: [Buffer]
+      }));
+      const { _id } = await Test.create({
+        decimals: ['1.50', '2.5'],
+        doubles: [1.5, 2.5],
+        buffers: [Buffer.from([1]), Buffer.from([2])]
+      });
+
+      const doc = await Test.findById(_id);
+      doc.decimals.pull('1.5');
+      doc.doubles.pull(1.5);
+      doc.buffers.pull(Buffer.from([1]));
+      assert.deepStrictEqual(doc.decimals.map(v => v.toString()), ['2.5']);
+      assert.deepStrictEqual(doc.doubles.map(v => v.valueOf()), [2.5]);
+      assert.deepStrictEqual(doc.buffers.map(v => v.toString('hex')), ['02']);
+
+      // Mixing pull() and push() saves the whole array with $set, so a value
+      // that pull() left behind would be written back.
+      doc.decimals.push('3.5');
+      doc.doubles.push(3.5);
+      doc.buffers.push(Buffer.from([3]));
+      await doc.save();
+
+      const saved = await Test.findById(_id);
+      assert.deepStrictEqual(saved.decimals.map(v => v.toString()), ['2.5', '3.5']);
+      assert.deepStrictEqual(saved.doubles.map(v => v.valueOf()), [2.5, 3.5]);
+      assert.deepStrictEqual(saved.buffers.map(v => v.toString('hex')), ['02', '03']);
     });
 
     it('registers $pull atomic if pulling from middle (gh-14502)', async function() {
@@ -1031,6 +1260,55 @@ describe('types array', function() {
       assert.strictEqual('one', doc.arr[0]);
       assert.strictEqual('two', doc.arr[1]);
       assert.strictEqual('three', doc.arr[2]);
+    });
+
+    it('skips UUIDs that are already in the array', function() {
+      const Test = db.model('Test', new Schema({ ids: ['UUID'] }));
+      const uuid1 = '0a1b2c3d-0000-4000-8000-000000000001';
+      const uuid2 = '0a1b2c3d-0000-4000-8000-000000000002';
+      const uuid3 = '0a1b2c3d-0000-4000-8000-000000000003';
+      const doc = new Test({ ids: [uuid1, uuid2] });
+
+      const added = doc.ids.addToSet(uuid1, new mongoose.Types.UUID(uuid2), uuid3);
+      assert.deepStrictEqual(added.map(id => id.toString()), [uuid3]);
+      assert.deepStrictEqual(doc.ids.map(id => id.toString()), [uuid1, uuid2, uuid3]);
+    });
+
+    it('skips Decimal128, Double and Buffer values that are already in the array', function() {
+      const Test = db.model('Test', new Schema({
+        decimals: [Schema.Types.Decimal128],
+        doubles: [Schema.Types.Double],
+        buffers: [Buffer]
+      }));
+      const doc = new Test({
+        decimals: ['1.50'],
+        doubles: [1.5],
+        buffers: [Buffer.from([1])]
+      });
+
+      const addedDecimals = doc.decimals.addToSet('1.5', mongoose.Types.Decimal128.fromString('1.5'), '2.5');
+      const addedDoubles = doc.doubles.addToSet(1.5, new mongoose.Types.Double(1.5), 2.5);
+      const addedBuffers = doc.buffers.addToSet(Buffer.from([1]), Buffer.from([2]));
+
+      assert.deepStrictEqual(addedDecimals.map(v => v.toString()), ['2.5']);
+      assert.deepStrictEqual(doc.decimals.map(v => v.toString()), ['1.50', '2.5']);
+      assert.deepStrictEqual(addedDoubles.map(v => v.valueOf()), [2.5]);
+      assert.deepStrictEqual(doc.doubles.map(v => v.valueOf()), [1.5, 2.5]);
+      assert.deepStrictEqual(addedBuffers.map(v => v.toString('hex')), ['02']);
+      assert.deepStrictEqual(doc.buffers.map(v => v.toString('hex')), ['01', '02']);
+    });
+
+    it('works with BigInts', async function() {
+      const Test = db.model('Test', new Schema({ nums: [BigInt] }));
+      const doc = await Test.create({ nums: [1n, 2n] });
+
+      const added = doc.nums.addToSet(2n, 3n);
+      assert.deepStrictEqual(added, [3n]);
+      assert.deepStrictEqual(doc.nums.toObject(), [1n, 2n, 3n]);
+
+      await doc.save();
+      const fromDb = await Test.findById(doc._id).orFail();
+      assert.deepStrictEqual(fromDb.nums.toObject(), [1n, 2n, 3n]);
     });
   });
 
@@ -1919,6 +2197,165 @@ describe('types array', function() {
     assert.ifError(user.validateSync());
 
     m.Schema.Types.Array.options.castNonArrays = true;
+  });
+
+  it('supports `castNonArrays` property option on document arrays', async function() {
+    const Model = db.model('Test', new Schema({
+      docArr: { castNonArrays: false, type: [{ name: String }] }
+    }));
+
+    const doc = new Model({ docArr: { name: 'fail' } });
+    const err = await doc.validate().then(() => null, err => err);
+    assert.ok(err);
+    assert.equal(err.errors['docArr'].name, 'CastError');
+
+    const m = new mongoose.Mongoose();
+    m.Schema.Types.DocumentArray.options.castNonArrays = false;
+    const Model2 = m.model('Test', new m.Schema({
+      docArr: { castNonArrays: true, type: [{ name: String }] }
+    }));
+
+    const doc2 = new Model2({ docArr: { name: 'good' } });
+    m.Schema.Types.DocumentArray.options.castNonArrays = true;
+    await doc2.validate();
+    assert.deepStrictEqual(doc2.docArr.map(d => d.name), ['good']);
+  });
+
+  it('respects `castNonArrays` property option on nested arrays', async function() {
+    const matrixPathFalse = { castNonArrays: false, type: [[Number]] };
+    const Model = db.model('TestNestedCastNonArraysFalse', new Schema({ matrix: matrixPathFalse }));
+
+    // Path option `false` rejects non-array values even though the global default is `true`.
+    const doc = new Model({ matrix: 5 });
+    const err = await doc.validate().then(() => null, err => err);
+    assert.ok(err);
+    assert.equal(err.errors['matrix'].name, 'CastError');
+
+    // Valid nested arrays are unchanged by the option.
+    const okDoc = new Model({ matrix: [[1, 2], [3]] });
+    await okDoc.validate();
+    assert.deepStrictEqual(okDoc.matrix, [[1, 2], [3]]);
+
+    // Unset path option still wraps non-array values to the array's depth (default unchanged).
+    const Model2 = db.model('TestNestedCastNonArraysDefault', new Schema({ matrix: [[Number]] }));
+    const doc2 = new Model2({ matrix: 5 });
+    await doc2.validate();
+    assert.deepStrictEqual(doc2.matrix, [[5]]);
+
+    // Global option precedence: global `false` applies when the path option is
+    // unset, and the path option overrides the global option in both directions.
+    // Schema type constructors and their static options are shared across Mongoose
+    // instances, so save and restore the global value.
+    const previousGlobal = mongoose.Schema.Types.Array.options.castNonArrays;
+    mongoose.Schema.Types.Array.options.castNonArrays = false;
+    try {
+      const GlobalFalse = db.model('TestNestedCastNonArraysGlobalFalse', new Schema({ matrix: [[Number]] }));
+      const gDoc = new GlobalFalse({ matrix: 5 });
+      const err2 = await gDoc.validate().then(() => null, err => err);
+      assert.ok(err2);
+      assert.equal(err2.errors['matrix'].name, 'CastError');
+
+      // `castNonArrays` doesn't propagate to nested arrays, so set it on both levels
+      const PathTrue = db.model('TestNestedCastNonArraysPathTrue', new Schema({
+        matrix: { castNonArrays: true, type: [{ type: [Number], castNonArrays: true }] }
+      }));
+      const doc3 = new PathTrue({ matrix: 5 });
+      await doc3.validate();
+      assert.deepStrictEqual(doc3.matrix, [[5]]);
+
+      const PathFalse = db.model('TestNestedCastNonArraysGlobalFalsePathFalse', new Schema({ matrix: matrixPathFalse }));
+      const pfDoc = new PathFalse({ matrix: 5 });
+      const err3 = await pfDoc.validate().then(() => null, err => err);
+      assert.ok(err3);
+      assert.equal(err3.errors['matrix'].name, 'CastError');
+    } finally {
+      mongoose.Schema.Types.Array.options.castNonArrays = previousGlobal;
+    }
+    assert.equal(mongoose.Schema.Types.Array.options.castNonArrays, true);
+  });
+
+  describe('`castNonArrays` on nested arrays', function() {
+    // Returns the path of the single CastError that `value` causes on `matrix`
+    async function getCastErrorPath(Model, value) {
+      const err = await new Model({ matrix: value }).validate().then(() => null, err => err);
+      assert.ok(err, `expected ${JSON.stringify(value)} to fail casting`);
+      const paths = Object.keys(err.errors);
+      assert.equal(paths.length, 1);
+      assert.equal(err.errors[paths[0]].name, 'CastError');
+      return paths[0];
+    }
+
+    async function castMatrix(Model, value) {
+      const doc = new Model({ matrix: value });
+      await doc.validate();
+      return doc.toObject().matrix;
+    }
+
+    it('applies only to the array it is set on', async function() {
+      // Outer array only: the inner array still wraps
+      const OuterFalse = db.model('Test', new Schema({
+        matrix: { castNonArrays: false, type: [[Number]] }
+      }));
+      assert.equal(await getCastErrorPath(OuterFalse, 5), 'matrix');
+      assert.deepStrictEqual(await castMatrix(OuterFalse, [5]), [[5]]);
+      assert.deepStrictEqual(await castMatrix(OuterFalse, [1, 2]), [[1, 2]]);
+
+      // Both arrays: options on a nested array definition are kept, not dropped
+      const bothFalseSchema = new Schema({
+        matrix: { castNonArrays: false, type: [{ type: [Number], castNonArrays: false }] }
+      });
+      assert.strictEqual(bothFalseSchema.path('matrix').embeddedSchemaType.options.castNonArrays, false);
+      const BothFalse = db.model('Test2', bothFalseSchema);
+      assert.equal(await getCastErrorPath(BothFalse, 5), 'matrix');
+      assert.equal(await getCastErrorPath(BothFalse, [5]), 'matrix.0');
+      assert.equal(await getCastErrorPath(BothFalse, [1, 2]), 'matrix.0');
+      assert.deepStrictEqual(await castMatrix(BothFalse, [[1, 2]]), [[1, 2]]);
+
+      // Inner array only: the outer array wraps a scalar, but the inner array rejects it,
+      // and the outer array's setters don't wrap `[1, 2]` past the inner array's option
+      const InnerFalse = db.model('Test3', new Schema({
+        matrix: [{ type: [Number], castNonArrays: false }]
+      }));
+      assert.equal(await getCastErrorPath(InnerFalse, 5), 'matrix.0');
+      assert.equal(await getCastErrorPath(InnerFalse, [5]), 'matrix.0');
+      assert.equal(await getCastErrorPath(InnerFalse, [1, 2]), 'matrix.0');
+      assert.deepStrictEqual(await castMatrix(InnerFalse, [[1, 2]]), [[1, 2]]);
+    });
+
+    it('each array\'s option overrides the global option for that array only', async function() {
+      const previousGlobal = mongoose.Schema.Types.Array.options.castNonArrays;
+      mongoose.Schema.Types.Array.options.castNonArrays = false;
+      try {
+        const NoOptions = db.model('Test', new Schema({ matrix: [[Number]] }));
+        assert.equal(await getCastErrorPath(NoOptions, 5), 'matrix');
+        assert.equal(await getCastErrorPath(NoOptions, [5]), 'matrix.0');
+
+        // Outer array only: the inner array uses the global `false`
+        const OuterTrue = db.model('Test2', new Schema({
+          matrix: { castNonArrays: true, type: [[Number]] }
+        }));
+        assert.equal(await getCastErrorPath(OuterTrue, 5), 'matrix.0');
+        assert.equal(await getCastErrorPath(OuterTrue, [5]), 'matrix.0');
+        assert.equal(await getCastErrorPath(OuterTrue, [1, 2]), 'matrix.0');
+
+        const BothTrue = db.model('Test3', new Schema({
+          matrix: { castNonArrays: true, type: [{ type: [Number], castNonArrays: true }] }
+        }));
+        assert.deepStrictEqual(await castMatrix(BothTrue, 5), [[5]]);
+        assert.deepStrictEqual(await castMatrix(BothTrue, [5]), [[5]]);
+        assert.deepStrictEqual(await castMatrix(BothTrue, [1, 2]), [[1, 2]]);
+
+        // Inner array only: the outer array uses the global `false`
+        const InnerTrue = db.model('Test4', new Schema({
+          matrix: [{ type: [Number], castNonArrays: true }]
+        }));
+        assert.equal(await getCastErrorPath(InnerTrue, 5), 'matrix');
+        assert.deepStrictEqual(await castMatrix(InnerTrue, [5]), [[5]]);
+        assert.deepStrictEqual(await castMatrix(InnerTrue, [1, 2]), [[1, 2]]);
+      } finally {
+        mongoose.Schema.Types.Array.options.castNonArrays = previousGlobal;
+      }
+    });
   });
 
   it('supports setting nested arrays directly (gh-13372)', function() {

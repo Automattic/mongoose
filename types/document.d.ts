@@ -66,7 +66,7 @@ declare module 'mongoose' {
      * When you call `save()` on this document, Mongoose will send a
      * `$inc` as opposed to a `$set`.
      */
-    $inc(path: string | string[], val?: number): this;
+    $inc(path: string | string[], val?: number | bigint | mongodb.Double): this;
 
     /** Alias for `init()`. */
     $init(obj: AnyObject, opts?: AnyObject): this;

@@ -188,6 +188,26 @@ describe('types.documentarray', function() {
     assert.equal(a.id(id).title, 'Hello again to all my friends');
   });
 
+  it('#id casts strings and compares ObjectIds by value', function() {
+    const schema = new Schema({ items: [new Schema({ name: String })] });
+    const Test = db.model('Test', schema);
+    const ids = Array.from({ length: 5 }, () => new mongoose.Types.ObjectId());
+    const doc = new Test({ items: ids.map((_id, i) => ({ _id, name: 'item ' + i })) });
+
+    for (let i = 0; i < ids.length; ++i) {
+      assert.strictEqual(doc.items.id(ids[i]), doc.items[i]);
+      assert.strictEqual(doc.items.id(ids[i].toString()), doc.items[i]);
+      assert.strictEqual(doc.items.id(ids[i].toString().toUpperCase()), doc.items[i]);
+      assert.strictEqual(doc.items.id({ _id: ids[i] }), doc.items[i]);
+    }
+    assert.strictEqual(doc.items.id(new mongoose.Types.ObjectId()), null);
+    assert.strictEqual(doc.items.id('not an id'), null);
+
+    doc.items.pull(ids[0]);
+    assert.strictEqual(doc.items.id(ids[0]), null);
+    assert.strictEqual(doc.items.id(ids[1]), doc.items[0]);
+  });
+
   it('#id with custom schematype (gh-15725)', function() {
     const schema = new Schema({ _id: Number, name: String });
     const Subdocument = TestDoc(schema);

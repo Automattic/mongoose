@@ -1,3 +1,14 @@
+9.14.0 / 2026-12-29
+===================
+ * feat: upgrade MongoDB driver to ~7.10 #16849 [oscarmaia](https://github.com/oscarmaia)
+ * feat(schema): emit built-in string and number validators in toJSONSchema() #16948 [3mrmousa](https://github.com/3mrmousa)
+ * feat(document): support $inc() on Int32, Double and BigInt paths #16960 [Ayush277](https://github.com/Ayush277)
+ * fix(cursor): apply global maxTimeMS and allowDiskUse to query and aggregation cursors #16916 #16915 [batuhan-demir](https://github.com/batuhan-demir)
+ * fix(query): keep array filters that start with $nor #16976 [AyazAI](https://github.com/AyazAI)
+ * fix(update): set timestamps on intermediate subdocs when setting or pushing deeply nested subdoc #16979 #8809
+ * fix(document): keep a $set when $inc() is called on the same path before save() #16973 #16885 [miit-daga](https://github.com/miit-daga)
+ * fix(buffer): track changes made with newer Buffer methods #16971 [garvit-pandia](https://github.com/garvit-pandia)
+
 9.13.7 / 2026-12-27
 ===================
  * fix(document): track changes to the first subdocument added in a pre('save') hook #16943 [qiushi-dev](https://github.com/qiushi-dev)

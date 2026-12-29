@@ -1049,6 +1049,35 @@ describe('Map', function() {
     assert.equal(board.elements.size, 0);
   });
 
+  it('casts and tracks changes made with `getOrInsert()` and `getOrInsertComputed()`', async function() {
+    const schema = new Schema({ scores: { type: Map, of: Number } });
+    const Test = db.model('Test', schema);
+
+    const { _id } = await Test.create({ scores: { a: 1 } });
+
+    const doc = await Test.findById(_id);
+    assert.strictEqual(doc.scores.getOrInsert('b', '2'), 2);
+    assert.strictEqual(doc.scores.getOrInsertComputed('c', key => key === 'c' ? '3' : null), 3);
+    assert.deepStrictEqual(doc.modifiedPaths(), ['scores', 'scores.b', 'scores.c']);
+    await doc.save();
+
+    const fromDb = await Test.findById(_id);
+    assert.deepStrictEqual(fromDb.toObject({ flattenMaps: true }).scores, { a: 1, b: 2, c: 3 });
+  });
+
+  it('does not overwrite existing keys with `getOrInsert()` and `getOrInsertComputed()`', function() {
+    const schema = new Schema({ scores: { type: Map, of: Number } });
+    const Test = db.model('Test', schema);
+
+    const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), scores: { a: 1 } });
+    let called = false;
+
+    assert.strictEqual(doc.scores.getOrInsert('a', 5), 1);
+    assert.strictEqual(doc.scores.getOrInsertComputed('a', () => { called = true; return 5; }), 1);
+    assert.strictEqual(called, false);
+    assert.deepStrictEqual(doc.modifiedPaths(), []);
+  });
+
   it('supports `null` in map of subdocuments (gh-9628)', async function() {
     const testSchema = new Schema({
       messages: { type: Map, of: new Schema({ _id: false, text: String }) }

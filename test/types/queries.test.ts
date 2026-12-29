@@ -1398,3 +1398,9 @@ async function nestedProjectionOnArraysAndSubdocs() {
 function queryIsPathSelectedInclusive() {
   expect(Test.find().select('name').isPathSelectedInclusive('name')).type.toBe<boolean>();
 }
+
+function validateFilterOption() {
+  expect(Test.find).type.toBeCallableWith({ name: 'foo' }, null, { validateFilter: true });
+  expect(Test.updateOne).type.toBeCallableWith({ name: 'foo' }, { name: 'bar' }, { validateFilter: true });
+  expect(Test.updateMany).type.toBeCallableWith({ name: 'foo' }, { name: 'bar' }, { validateFilter: true });
+}

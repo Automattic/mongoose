@@ -66,7 +66,8 @@ declare module 'mongoose' {
     | 'strict'
     | 'strictQuery'
     | 'translateAliases'
-    | 'updatePipeline';
+    | 'updatePipeline'
+    | 'validateFilter';
 
   type MongooseBaseQueryOptions<DocType = unknown> = Pick<QueryOptions<DocType>, MongooseBaseQueryOptionKeys | 'timestamps' | 'lean'> & {
     [other: string]: any;

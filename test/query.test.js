@@ -6,7 +6,7 @@
 
 const start = require('./common');
 
-const { EJSON } = require('mongodb/lib/bson');
+const { BSONRegExp, EJSON } = require('mongodb/lib/bson');
 const Query = require('../lib/query');
 const assert = require('assert');
 const util = require('./util');
@@ -15,7 +15,7 @@ const mongoose = start.mongoose;
 const Schema = mongoose.Schema;
 const DocumentObjectId = mongoose.Types.ObjectId;
 const ValidatorError = mongoose.Error.ValidatorError;
-const FilterValidationError = mongoose.Error.FilterValidationError;
+const ValidationError = mongoose.Error.ValidationError;
 
 /**
  * Test.
@@ -1082,7 +1082,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
       assert.equal(err.errors.status.kind, 'enum');
       assert.equal(err.errors.status.value, 'invalid');
@@ -1139,7 +1139,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
       assert.equal(err.errors.status.value, 'invalid');
     });
@@ -1151,7 +1151,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.priority instanceof ValidatorError);
       assert.equal(err.errors.priority.value, 4);
     });
@@ -1171,7 +1171,7 @@ describe('Query', function() {
       q._castConditions();
       await q._validateFilterConditions();
 
-      assert.ok(q.error() instanceof FilterValidationError);
+      assert.ok(q.error() instanceof ValidationError);
     });
 
     it('works when passing validateFilter in find options object', async function() {
@@ -1183,7 +1183,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
@@ -1204,7 +1204,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
@@ -1220,7 +1220,7 @@ describe('Query', function() {
       await ValidateModel.create({ status: 'open' });
 
       const err = await ValidateModel.find({ status: 'invalid' }).validateFilter(true).then(() => null, e => e);
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
@@ -1228,7 +1228,7 @@ describe('Query', function() {
       await ValidateModel.create({ status: 'open' });
 
       const err = await ValidateModel.find({ status: 'invalid' }, null, { validateFilter: true }).then(() => null, e => e);
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
@@ -1244,7 +1244,7 @@ describe('Query', function() {
       await ValidateModel.validateFilter({ status: 'open' });
 
       const err = await ValidateModel.validateFilter({ status: 'invalid' }).then(() => null, e => e);
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
@@ -1261,7 +1261,7 @@ describe('Query', function() {
       q._castConditions();
       await q._validateFilterConditions();
 
-      assert.ok(q.error() instanceof FilterValidationError);
+      assert.ok(q.error() instanceof ValidationError);
       assert.ok(q.error().errors.status instanceof ValidatorError);
     });
 
@@ -1281,7 +1281,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
       assert.ok(err.errors.priority instanceof ValidatorError);
       assert.ok(err.errors.age instanceof ValidatorError);
@@ -1294,7 +1294,7 @@ describe('Query', function() {
       q._castConditions();
       await q._validateFilterConditions();
 
-      assert.ok(q.error() instanceof FilterValidationError);
+      assert.ok(q.error() instanceof ValidationError);
       assert.ok(q.error().errors.status instanceof ValidatorError);
     });
 
@@ -1304,7 +1304,7 @@ describe('Query', function() {
       q._castConditions();
       await q._validateFilterConditions();
 
-      assert.ok(q.error() instanceof FilterValidationError);
+      assert.ok(q.error() instanceof ValidationError);
       assert.ok(q.error().errors.status instanceof ValidatorError);
       assert.equal(q.error().errors.status.value, 'invalid');
     });
@@ -1315,7 +1315,7 @@ describe('Query', function() {
       q._castConditions();
       await q._validateFilterConditions();
 
-      assert.ok(q.error() instanceof FilterValidationError);
+      assert.ok(q.error() instanceof ValidationError);
       assert.ok(q.error().errors.status instanceof ValidatorError);
     });
 
@@ -1325,7 +1325,7 @@ describe('Query', function() {
       q._castConditions();
       await q._validateFilterConditions();
 
-      assert.ok(q.error() instanceof FilterValidationError);
+      assert.ok(q.error() instanceof ValidationError);
       assert.ok(q.error().errors.status instanceof ValidatorError);
     });
 
@@ -1335,7 +1335,7 @@ describe('Query', function() {
       q._castConditions();
       await q._validateFilterConditions();
 
-      assert.ok(q.error() instanceof FilterValidationError);
+      assert.ok(q.error() instanceof ValidationError);
       assert.ok(q.error().errors.status instanceof ValidatorError);
     });
 
@@ -1355,7 +1355,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.age instanceof ValidatorError);
       assert.equal(err.errors.age.kind, 'min');
     });
@@ -1367,7 +1367,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors['address.city'] instanceof ValidatorError);
     });
 
@@ -1378,7 +1378,7 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors['address.city'] instanceof ValidatorError);
     });
 
@@ -1398,11 +1398,11 @@ describe('Query', function() {
       await q._validateFilterConditions();
 
       const err = q.error();
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.tags instanceof ValidatorError);
     });
 
-    it('returns CastError before FilterValidationError when casting fails', async function() {
+    it('returns CastError before ValidationError when casting fails', async function() {
       const q = ValidateModel.find({ priority: 'not a number' }).validateFilter(true);
 
       q._castConditions();
@@ -1411,12 +1411,11 @@ describe('Query', function() {
       const err = q.error();
       assert.ok(err);
       assert.equal(err.name, 'CastError');
-      assert.notEqual(err.name, 'FilterValidationError');
     });
 
     it('throws on findOne with invalid filter when validateFilter is enabled', async function() {
       const err = await ValidateModel.findOne({ status: 'invalid' }).validateFilter(true).then(() => null, e => e);
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
@@ -1424,13 +1423,13 @@ describe('Query', function() {
       await ValidateModel.create({ status: 'open' });
 
       const err = await ValidateModel.deleteMany({ status: 'invalid' }).validateFilter(true).then(() => null, e => e);
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
     it('throws on countDocuments with invalid filter when validateFilter is enabled', async function() {
       const err = await ValidateModel.countDocuments({ status: 'invalid' }).validateFilter(true).then(() => null, e => e);
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
@@ -1441,7 +1440,7 @@ describe('Query', function() {
         { status: 'invalid' },
         { name: 'test' }
       ).validateFilter(true).then(() => null, e => e);
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
     });
 
@@ -1450,8 +1449,156 @@ describe('Query', function() {
 
       const err = await ValidateModel.find({ status: 'invalid' }).validateFilter(true).cursor().next().
         then(() => null, e => e);
-      assert.ok(err instanceof FilterValidationError);
+      assert.ok(err instanceof ValidationError);
       assert.ok(err.errors.status instanceof ValidatorError);
+    });
+
+    it('ignores `required` validators', async function() {
+      const TestModel = db.model('Test', new Schema({
+        name: { type: String, required: true },
+        address: new Schema({
+          city: { type: String, enum: ['NYC', 'LA'] },
+          zip: { type: String, required: true }
+        }, { _id: false })
+      }));
+      await TestModel.create({ name: 'John', address: { city: 'NYC', zip: '10001' } });
+
+      assert.equal((await TestModel.find({ name: { $ne: null } }).validateFilter()).length, 1);
+      assert.equal((await TestModel.find({ name: { $ne: '' } }).validateFilter()).length, 1);
+      assert.equal((await TestModel.find({ name: { $nin: [null, ''] } }).validateFilter()).length, 1);
+      assert.equal((await TestModel.find({ name: null }).validateFilter()).length, 0);
+      assert.equal((await TestModel.find({ address: { $ne: { city: 'LA' } } }).validateFilter()).length, 1);
+    });
+
+    it('reports subdocument and document array errors using the full path', async function() {
+      const addressSchema = new Schema({ city: { type: String, enum: ['NYC', 'LA'] } }, { _id: false });
+      const TestModel = db.model('Test', new Schema({
+        status: { type: String, enum: ['open', 'closed'] },
+        address: addressSchema,
+        addresses: [addressSchema]
+      }));
+
+      let err = await TestModel.find({ status: 'bad', address: { city: 'bad' } }).validateFilter().then(() => null, e => e);
+      assert.ok(err instanceof ValidationError);
+      assert.deepStrictEqual(Object.keys(err.errors).sort(), ['address.city', 'status']);
+
+      err = await TestModel.find({ address: { $in: [{ city: 'NYC' }, { city: 'bad' }] } }).validateFilter().then(() => null, e => e);
+      assert.deepStrictEqual(Object.keys(err.errors), ['address.city']);
+
+      err = await TestModel.find({ addresses: { city: 'bad' } }).validateFilter().then(() => null, e => e);
+      assert.deepStrictEqual(Object.keys(err.errors), ['addresses.city']);
+
+      err = await TestModel.find({ addresses: [{ city: 'bad' }] }).validateFilter().then(() => null, e => e);
+      assert.deepStrictEqual(Object.keys(err.errors), ['addresses.city']);
+
+      await TestModel.find({ address: { city: 'NYC' }, addresses: [{ city: 'LA' }] }).validateFilter();
+    });
+
+    it('validates array elements', async function() {
+      const TestModel = db.model('Test', new Schema({
+        tags: { type: [{ type: String, enum: ['a', 'b'] }], validate: v => Array.isArray(v) && v.length <= 2 }
+      }));
+      await TestModel.create({ tags: ['a', 'b'] });
+
+      assert.equal((await TestModel.find({ tags: 'a' }).validateFilter()).length, 1);
+      assert.equal((await TestModel.find({ tags: ['a', 'b'] }).validateFilter()).length, 1);
+      assert.equal((await TestModel.find({ tags: { $in: ['a'] } }).validateFilter()).length, 1);
+
+      let err = await TestModel.find({ tags: 'bad' }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.tags.kind, 'enum');
+
+      err = await TestModel.find({ tags: { $in: ['bad'] } }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.tags.kind, 'enum');
+
+      err = await TestModel.find({ tags: ['a', 'bad'] }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.tags.kind, 'enum');
+
+      err = await TestModel.find({ tags: ['a', 'b', 'a'] }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.tags.kind, 'user defined');
+    });
+
+    it('validates values in $elemMatch and $all', async function() {
+      const TestModel = db.model('Test', new Schema({
+        tags: [{ type: String, enum: ['a', 'b'] }],
+        addresses: [{ city: { type: String, enum: ['NYC', 'LA'] }, zip: { type: String, required: true } }]
+      }));
+      await TestModel.create({ tags: ['a', 'b'], addresses: [{ city: 'NYC', zip: '10001' }] });
+
+      assert.equal((await TestModel.find({ tags: { $all: ['a', 'b'] } }).validateFilter()).length, 1);
+      assert.equal((await TestModel.find({ tags: { $elemMatch: { $eq: 'a' } } }).validateFilter()).length, 1);
+      assert.equal((await TestModel.find({ addresses: { $elemMatch: { city: 'NYC' } } }).validateFilter()).length, 1);
+
+      let err = await TestModel.find({ tags: { $all: ['a', 'bad'] } }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.tags.value, 'bad');
+
+      err = await TestModel.find({ tags: { $elemMatch: { $eq: 'bad' } } }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.tags.value, 'bad');
+
+      err = await TestModel.find({ addresses: { $elemMatch: { city: 'bad' } } }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors['addresses.city'].value, 'bad');
+
+      err = await TestModel.find({ addresses: { $all: [{ $elemMatch: { city: 'bad' } }] } }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors['addresses.city'].value, 'bad');
+
+      err = await TestModel.find({ addresses: { $not: { $elemMatch: { city: 'bad' } } } }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors['addresses.city'].value, 'bad');
+    });
+
+    it('does not enable validation if `validateFilter` option is undefined', async function() {
+      const q = ValidateModel.find({ status: 'invalid' }, null, { validateFilter: undefined });
+      assert.strictEqual(q.options.validateFilter, false);
+      await q;
+
+      assert.strictEqual(ValidateModel.find().validateFilter().options.validateFilter, true);
+    });
+
+    it('validates deeply nested paths', async function() {
+      const TestModel = db.model('Test', new Schema({ a: { b: { c: { type: String, enum: ['x'] } } } }));
+
+      const err = await TestModel.find({ a: { b: { c: 'bad' } } }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors['a.b.c'].kind, 'enum');
+
+      await TestModel.find({ a: { b: { c: 'x' } } }).validateFilter();
+    });
+
+    it('calls Mixed validators with the whole value', async function() {
+      const TestModel = db.model('Test', new Schema({
+        mixed: { type: Schema.Types.Mixed, validate: v => v.z != null }
+      }));
+
+      await TestModel.find({ mixed: { z: 1 } }).validateFilter();
+
+      const err = await TestModel.find({ mixed: { y: 1 } }).validateFilter().then(() => null, e => e);
+      assert.deepStrictEqual(Object.keys(err.errors), ['mixed']);
+      assert.deepStrictEqual(err.errors.mixed.value, { y: 1 });
+    });
+
+    it('validates discriminator paths', async function() {
+      const TestModel = db.model('Test', new Schema({}, { discriminatorKey: 'kind' }));
+      TestModel.discriminator('Test1', new Schema({ prop: { type: String, enum: ['ok'] } }), 'D');
+
+      let err = await TestModel.find({ kind: 'D', prop: 'bad' }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.prop.kind, 'enum');
+
+      err = await TestModel.find({ kind: { $eq: 'D' }, prop: 'bad' }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.prop.kind, 'enum');
+
+      err = await TestModel.find({ kind: { $in: ['D'] }, prop: 'bad' }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.prop.kind, 'enum');
+
+      err = await TestModel.find({ $or: [{ kind: 'D', prop: 'bad' }] }).validateFilter().then(() => null, e => e);
+      assert.equal(err.errors.prop.kind, 'enum');
+
+      await TestModel.find({ $or: [{ kind: 'D', prop: 'ok' }] }).validateFilter();
+    });
+
+    it('skips BSONRegExp values', async function() {
+      await ValidateModel.create({ status: 'open' });
+      const regexp = new BSONRegExp('^op');
+
+      assert.equal((await ValidateModel.find({ status: regexp }).validateFilter()).length, 1);
+      assert.equal((await ValidateModel.find({ status: { $in: [regexp] } }).validateFilter()).length, 1);
+      assert.equal((await ValidateModel.find({ status: { $not: regexp } }).validateFilter()).length, 0);
     });
   });
 

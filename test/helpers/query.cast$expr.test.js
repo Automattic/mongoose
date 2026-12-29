@@ -200,4 +200,29 @@ describe('castexpr', function() {
     const res2 = cast$expr({ $switch: { branches: [{ case: { $gte: ['$age', '18'] }, then: undefined }] } }, testSchema);
     assert.deepStrictEqual(res2, { $switch: { branches: [{ case: { $gte: ['$age', 18] } }] } });
   });
+
+  it('casts $max and $min arguments to the type of the path they are compared with', function() {
+    const testSchema = new Schema({ updatedAt: Date, createdAt: Date, name: String, count: Number });
+    const date = new Date('2021-06-01');
+
+    let res = cast$expr({ $gt: [{ $max: ['$updatedAt', date] }, '$createdAt'] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $max: ['$updatedAt', date] }, '$createdAt'] });
+
+    res = cast$expr({ $gt: [{ $min: ['$updatedAt', '2021-06-01'] }, '$createdAt'] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $min: ['$updatedAt', date] }, '$createdAt'] });
+
+    res = cast$expr({ $eq: ['$name', { $max: ['$name', 'm'] }] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: ['$name', { $max: ['$name', 'm'] }] });
+
+    res = cast$expr({ $lt: [{ $max: ['$count', '5'] }, 10] }, testSchema);
+    assert.deepStrictEqual(res, { $lt: [{ $max: ['$count', 5] }, 10] });
+
+    res = cast$expr({ $lt: [{ $max: ['$$NOW', date] }, '$createdAt'] }, testSchema);
+    assert.deepStrictEqual(res, { $lt: [{ $max: ['$$NOW', date] }, '$createdAt'] });
+
+    assert.throws(
+      () => cast$expr({ $gt: [{ $max: ['$count', 'not a number'] }, 1] }, testSchema),
+      /Cast to Number failed/
+    );
+  });
 });

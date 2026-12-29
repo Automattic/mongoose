@@ -1298,6 +1298,37 @@ describe('types array', function() {
       assert.deepStrictEqual(doc.buffers.map(v => v.toString('hex')), ['01', '02']);
     });
 
+    it('skips documents that are already in a populated array', function() {
+      const User = db.model('User', new Schema({ name: String }));
+      const Test = db.model('Test', new Schema({ users: [{ type: Schema.ObjectId, ref: 'User' }] }));
+      const user1 = new User({ name: 'user1' });
+      const user2 = new User({ name: 'user2' });
+      const user3 = new User({ name: 'user3' });
+      const doc = new Test({ users: [user1, user2] });
+      assert.ok(doc.populated('users'));
+
+      const added = doc.users.addToSet(user1, new User({ _id: user2._id }), { _id: user2._id }, user3, user3);
+      assert.deepStrictEqual(added.map(user => user.name), ['user3']);
+      assert.deepStrictEqual(doc.users.map(user => user.name), ['user1', 'user2', 'user3']);
+      assert.deepStrictEqual(
+        doc.toObject({ depopulate: true }).users.map(id => id.toString()),
+        [user1, user2, user3].map(user => user._id.toString())
+      );
+    });
+
+    it('works with populated arrays that contain null', function() {
+      const User = db.model('User', new Schema({ name: String }));
+      const Test = db.model('Test', new Schema({ users: [{ type: Schema.ObjectId, ref: 'User' }] }));
+      const user1 = new User({ name: 'user1' });
+      const user2 = new User({ name: 'user2' });
+      const doc = new Test({ users: [user1] });
+      doc.users.push(null);
+
+      const added = doc.users.addToSet(user1, null, user2);
+      assert.deepStrictEqual(added.map(user => user.name), ['user2']);
+      assert.deepStrictEqual(doc.users.map(user => user?.name), ['user1', undefined, 'user2']);
+    });
+
     it('works with BigInts', async function() {
       const Test = db.model('Test', new Schema({ nums: [BigInt] }));
       const doc = await Test.create({ nums: [1n, 2n] });

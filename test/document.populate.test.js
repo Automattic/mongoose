@@ -791,6 +791,82 @@ describe('document.populate', function() {
       assert.strictEqual(author.books.length, 1);
       assert.deepStrictEqual(author.books, [books[1]._id]);
     });
+
+    it('keeps maps of refs as maps', async function() {
+      const Person = db.model('Person', new Schema({ name: String }));
+      const ref = { type: 'ObjectId', ref: 'Person' };
+      const Team = db.model('Team', new Schema({
+        members: { type: Map, of: ref },
+        groups: { type: Map, of: [ref] }
+      }));
+
+      const [ann, bob] = await Person.create([{ name: 'Ann' }, { name: 'Bob' }]);
+      const { _id } = await Team.create({
+        members: { lead: ann._id, backup: bob._id },
+        groups: { all: [ann._id, bob._id] }
+      });
+
+      for (const args of [[], [['members', 'groups']], [['members.$*', 'groups.$*']]]) {
+        const team = await Team.findById(_id).populate(['members', 'groups.$*']);
+        assert.strictEqual(team.members.get('lead').name, 'Ann');
+        assert.strictEqual(team.groups.get('all')[1].name, 'Bob');
+
+        team.depopulate(...args);
+        assert.ok(team.members.$isMongooseMap);
+        assert.deepStrictEqual(team.members.get('lead'), ann._id);
+        assert.deepStrictEqual(team.members.get('backup'), bob._id);
+        assert.ok(team.groups.$isMongooseMap);
+        assert.deepStrictEqual(Array.from(team.groups.get('all')), [ann._id, bob._id]);
+        assert.ok(!team.$populated('members'));
+        assert.ok(!team.$populated('groups'));
+      }
+    });
+
+    it('depopulates paths of subdocuments in maps', async function() {
+      const Person = db.model('Person', new Schema({ name: String }));
+      const ref = { type: 'ObjectId', ref: 'Person' };
+      const Team = db.model('Team', new Schema({
+        projects: {
+          type: Map,
+          of: new Schema({ owner: ref, members: [ref], tasks: [{ assignee: ref }] })
+        },
+        history: { type: Map, of: [{ author: ref }] }
+      }));
+
+      const [ann, bob] = await Person.create([{ name: 'Ann' }, { name: 'Bob' }]);
+      const deletedId = new mongoose.Types.ObjectId();
+      const { _id } = await Team.create({
+        projects: {
+          web: { owner: ann._id, members: [ann._id, bob._id], tasks: [{ assignee: bob._id }] },
+          api: { owner: deletedId },
+          app: { owner: bob._id }
+        },
+        history: { may: [{ author: ann._id }, { author: bob._id }] }
+      });
+      const paths = [
+        'projects.$*.owner',
+        'projects.$*.members',
+        'projects.$*.tasks.assignee',
+        'history.$*.author'
+      ];
+
+      for (const args of [[], [paths]]) {
+        const team = await Team.findById(_id).populate(paths);
+        assert.strictEqual(team.projects.get('web').owner.name, 'Ann');
+        assert.deepStrictEqual(team.projects.get('web').$populated('owner'), ann._id);
+        team.projects.delete('app');
+
+        team.depopulate(...args);
+        const web = team.projects.get('web');
+        assert.deepStrictEqual(web.owner, ann._id);
+        assert.deepStrictEqual(web.members.toObject(), [ann._id, bob._id]);
+        assert.deepStrictEqual(web.tasks[0].assignee, bob._id);
+        assert.ok(!web.$populated('owner'));
+        assert.deepStrictEqual(team.projects.get('api').owner, deletedId);
+        assert.deepStrictEqual(team.history.get('may').map(entry => entry.author), [ann._id, bob._id]);
+        assert.ok(!team.$populated('projects.$*.owner'));
+      }
+    });
   });
 
   it('does not allow you to call populate() on nested docs (gh-4552)', function() {

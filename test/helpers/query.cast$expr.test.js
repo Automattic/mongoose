@@ -31,6 +31,23 @@ describe('castexpr', function() {
     assert.deepStrictEqual(res, { $gt: [{ $last: '$nums' }, 42] });
   });
 
+  it('casts $ne like the other comparison operators', function() {
+    const testSchema = new Schema({ date: Date, spent: Number, owner: Schema.Types.ObjectId });
+
+    let res = cast$expr({ $ne: ['$date', '2021-06-01'] }, testSchema);
+    assert.deepStrictEqual(res, { $ne: ['$date', new Date('2021-06-01')] });
+
+    res = cast$expr({ $ne: ['$owner', '507f1f77bcf86cd799439011'] }, testSchema);
+    assert.deepStrictEqual(res, { $ne: ['$owner', new mongoose.Types.ObjectId('507f1f77bcf86cd799439011')] });
+
+    res = cast$expr({ $and: [{ $ne: ['$spent', '42'] }, { $ne: [{ $year: '$date' }, '2021'] }] }, testSchema);
+    assert.deepStrictEqual(res, { $and: [{ $ne: ['$spent', 42] }, { $ne: [{ $year: '$date' }, 2021] }] });
+
+    assert.throws(() => {
+      cast$expr({ $ne: ['$spent', 'not a number'] }, testSchema);
+    }, /Cast to Number failed/);
+  });
+
   it('casts conditions', function() {
     const testSchema = new Schema({ price: Number, qty: Number });
 
@@ -140,6 +157,28 @@ describe('castexpr', function() {
 
     res = cast$expr({ $eq: [{ $round: ['$value'] }, 2] }, testSchema);
     assert.deepStrictEqual(res, { $eq: [{ $round: ['$value'] }, 2] });
+  });
+
+  it('supports array arguments for number operators', function() {
+    const testSchema = new Schema({ x: Number, y: Number, nums: [Number] });
+
+    let res = cast$expr({ $gt: [{ $atan2: ['$y', '1'] }, 0] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $atan2: ['$y', 1] }, 0] });
+
+    res = cast$expr({ $gt: [{ $abs: ['$x'] }, 5] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $abs: ['$x'] }, 5] });
+
+    res = cast$expr({ $gt: [{ $size: ['$nums'] }, 1] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $size: ['$nums'] }, 1] });
+
+    assert.throws(() => cast$expr({ $gt: [{ $atan2: ['$y', 'foo'] }, 0] }, testSchema), /Cast to Number failed/);
+  });
+
+  it('supports $round without an array', function() {
+    const testSchema = new Schema({ value: Number });
+
+    const res = cast$expr({ $eq: [{ $round: '$value' }, 2] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $round: '$value' }, 2] });
   });
 
   it('casts nested expressions on the right-hand side of a comparison', function() {

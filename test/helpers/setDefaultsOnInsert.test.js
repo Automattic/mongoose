@@ -116,13 +116,14 @@ describe('setDefaultsOnInsert', function() {
     assert.ok(!update.$setOnInsert);
   });
 
-  it('skips defaults for filter paths matched with $eq or single-element $in', function() {
+  it('skips defaults for filter paths matched with $eq or single-element $in, but not regular expressions', function() {
     const schema = new Schema({
       a: { type: String, default: 'defaultA' },
       b: { type: String, default: 'defaultB' },
       c: { type: String, default: 'defaultC' },
       d: { type: String, default: 'defaultD' },
-      e: { type: String, default: 'defaultE' }
+      e: { type: String, default: 'defaultE' },
+      f: { type: String, default: 'defaultF' }
     });
 
     const filter = {
@@ -130,11 +131,12 @@ describe('setDefaultsOnInsert', function() {
       b: { $in: ['y'] },
       c: { $in: ['z', 'w'] },
       d: { $in: [/v/] },
-      e: { $ne: 'u' }
+      e: { $ne: 'u' },
+      f: /t/
     };
     const update = setDefaultsOnInsert(filter, schema, {}, { upsert: true });
 
-    assert.deepStrictEqual(update.$setOnInsert, { c: 'defaultC', d: 'defaultD', e: 'defaultE' });
+    assert.deepStrictEqual(update.$setOnInsert, { c: 'defaultC', d: 'defaultD', e: 'defaultE', f: 'defaultF' });
   });
 
   it('skips defaults for filter paths under $and and single-element $or, but not multi-element $or or $nor', function() {

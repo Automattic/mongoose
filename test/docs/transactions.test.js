@@ -740,6 +740,32 @@ describe('transactions', function() {
     assert.equal(i, 3);
   });
 
+  it('transaction() still sends $inc when retrying', async function() {
+    db.deleteModel(/Test/);
+    const Test = db.model('Test', new Schema({ num: Number }));
+    await Test.createCollection();
+    await Test.deleteMany({});
+    const { _id } = await Test.create({ num: 0 });
+    const doc = await Test.findById(_id);
+    doc.$inc('num', 1);
+    await Test.updateOne({ _id }, { $inc: { num: 10 } });
+
+    const changes = [];
+    await db.transaction(async(session) => {
+      changes.push(doc.$getChanges());
+      await doc.save({ session });
+      if (changes.length === 1) {
+        throw new mongoose.mongo.MongoServerError({
+          errorLabels: ['TransientTransactionError']
+        });
+      }
+    });
+
+    assert.deepStrictEqual(changes, [{ $inc: { num: 1 } }, { $inc: { num: 1 } }]);
+    const res = await Test.findById(_id);
+    assert.strictEqual(res.num, 11);
+  });
+
   it('transaction() avoids duplicating atomic operations (gh-14848)', async function() {
     db.deleteModel(/Test/);
     const subItemSchema = new mongoose.Schema(

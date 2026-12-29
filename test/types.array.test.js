@@ -216,6 +216,19 @@ describe('types array', function() {
   });
 
   describe('includes()', function() {
+    it('counts a negative fromIndex back from the end like native arrays', function() {
+      const Test = db.model('Test', new Schema({ nums: [Number] }));
+      const doc = new Test({ nums: [5, 1, 2] });
+      const native = [5, 1, 2];
+
+      for (const [value, fromIndex] of [[5, -1], [2, -1], [1, -2], [5, -3], [5, -10], [undefined, -2]]) {
+        assert.strictEqual(doc.nums.indexOf(value, fromIndex), native.indexOf(value, fromIndex));
+        assert.strictEqual(doc.nums.includes(value, fromIndex), native.includes(value, fromIndex));
+      }
+      assert.strictEqual(doc.nums.indexOf(5, -1), -1);
+      assert.strictEqual(doc.nums.includes(5, -1), false);
+    });
+
     it('works', async function() {
       const User = db.model('User', UserSchema);
       const Pet = db.model('Pet', PetSchema);

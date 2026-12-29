@@ -48,6 +48,20 @@ describe('castexpr', function() {
     }, /Cast to Number failed/);
   });
 
+  it('casts literals on the left without reversing the comparison', function() {
+    const testSchema = new Schema({ spent: Number, date: Date });
+
+    let res = cast$expr({ $lt: ['42', '$spent'] }, testSchema);
+    assert.deepStrictEqual(res, { $lt: [42, '$spent'] });
+
+    res = cast$expr({ $eq: [{ $literal: '2021' }, { $year: '$date' }] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $literal: 2021 }, { $year: '$date' }] });
+
+    assert.throws(() => {
+      cast$expr({ $gte: ['not a number', '$spent'] }, testSchema);
+    }, /Cast to Number failed/);
+  });
+
   it('casts conditions', function() {
     const testSchema = new Schema({ price: Number, qty: Number });
 

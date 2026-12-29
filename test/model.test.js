@@ -9700,6 +9700,70 @@ describe('Model', function() {
       assert.equal(res.members[1].lowercase, 'steve');
     });
 
+    it('applies virtuals to subdocuments defined on a model discriminator', function() {
+      const itemSchema = new Schema({ name: String });
+      itemSchema.virtual('upper').get(function() {
+        return this.name.toUpperCase();
+      });
+      const eventSchema = new Schema({ title: String, previousItem: itemSchema });
+      eventSchema.virtual('label').get(function() {
+        return this.title.toUpperCase();
+      });
+      const Event = db.model('Event', eventSchema);
+      Event.discriminator('Order', new Schema({ item: itemSchema }));
+
+      const obj = { __t: 'Order', title: 'Sale', previousItem: { name: 'coffee' }, item: { name: 'tea' } };
+      Event.applyVirtuals(obj);
+
+      assert.strictEqual(obj.label, 'SALE');
+      assert.strictEqual(obj.previousItem.upper, 'COFFEE');
+      assert.strictEqual(obj.item.upper, 'TEA');
+    });
+
+    it('applies subdocument virtuals for each embedded discriminator in arrays and maps', function() {
+      const itemSchema = new Schema({ name: String });
+      itemSchema.virtual('upper').get(function() {
+        return this.name.toUpperCase();
+      });
+      const eventSchema = new Schema({}, { discriminatorKey: 'kind' });
+      const batchSchema = new Schema({ events: [eventSchema], byName: { type: Map, of: eventSchema.clone() } });
+      for (const path of ['events', 'byName.$*']) {
+        batchSchema.path(path).discriminator('Order', new Schema({ item: itemSchema }), 'order');
+        batchSchema.path(path).discriminator('Return', new Schema({ reason: itemSchema }), 'return');
+      }
+      const Batch = db.model('Batch', batchSchema);
+      const obj = {
+        events: [{ kind: 'order', item: { name: 'tea' } }, null, { kind: 'return', reason: { name: 'damaged' } }],
+        byName: new Map([
+          ['order', { kind: 'order', item: { name: 'coffee' } }],
+          ['return', { kind: 'return', reason: { name: 'duplicate' } }],
+          ['missing', null]
+        ])
+      };
+      Batch.applyVirtuals(obj);
+
+      assert.strictEqual(obj.events[0].item.upper, 'TEA');
+      assert.strictEqual(obj.events[1], null);
+      assert.strictEqual(obj.events[2].reason.upper, 'DAMAGED');
+      assert.strictEqual(obj.byName.get('order').item.upper, 'COFFEE');
+      assert.strictEqual(obj.byName.get('return').reason.upper, 'DUPLICATE');
+      assert.strictEqual(obj.byName.get('missing'), null);
+    });
+
+    it('applies virtuals once to map subdocuments on discriminators', function() {
+      const itemSchema = new Schema({ name: String });
+      itemSchema.virtual('count').get(v => (v ?? 0) + 1);
+      const eventSchema = new Schema({ baseItems: { type: Map, of: itemSchema } });
+      const Event = db.model('Event', eventSchema);
+      Event.discriminator('Order', new Schema({ items: { type: Map, of: itemSchema } }));
+
+      const obj = { __t: 'Order', baseItems: { a: { name: 'tea' } }, items: { b: { name: 'coffee' } } };
+      Event.applyVirtuals(obj);
+
+      assert.strictEqual(obj.baseItems.a.count, 1);
+      assert.strictEqual(obj.items.b.count, 1);
+    });
+
     it('handles virtuals in subdocuments inside maps', async function() {
       const userSchema = new Schema({
         name: String

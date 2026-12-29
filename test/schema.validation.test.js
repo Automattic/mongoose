@@ -1521,6 +1521,29 @@ describe('schema', function() {
       assert.ifError(err);
     });
 
+    it('skips date min/max if the function returns no date', async function() {
+      const s = mongoose.Schema({
+        start: Date,
+        end: Date,
+        date: {
+          type: Date,
+          min: function() { return this.start; },
+          max: function() { return this.end; }
+        }
+      });
+      const M = mongoose.model('DateMinMaxFunctionNoDate', s);
+
+      await new M({ date: '2018-06-01' }).validate();
+      await new M({ date: '2018-06-01', start: null, end: null }).validate();
+      await new M({ date: '2018-06-01', start: '2018-05-01' }).validate();
+      await new M({ date: '2018-06-01', end: '2018-07-01' }).validate();
+
+      let err = await new M({ date: '2018-06-01', start: '2018-07-01' }).validate().then(() => null, err => err);
+      assert.strictEqual(err.errors['date'].kind, 'min');
+      err = await new M({ date: '2018-06-01', end: '2018-05-01' }).validate().then(() => null, err => err);
+      assert.strictEqual(err.errors['date'].kind, 'max');
+    });
+
     it('evaluate message function gh6523', async function() {
       const s = mongoose.Schema({
         n: {

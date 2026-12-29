@@ -12131,6 +12131,27 @@ describe('document', function() {
         assert.equal(res.counter, 5);
       });
 
+      it('treats as a $set if $inc after set (gh-16885)', async function() {
+        await Test.create({ counter: 10 });
+        const doc = await Test.findOne();
+
+        doc.counter = 3;
+        doc.$inc('counter', 2);
+        doc.$inc('counter', 1);
+        assert.deepStrictEqual(doc.getChanges(), { $set: { counter: 6 } });
+        await doc.save();
+
+        let res = await Test.findOne();
+        assert.equal(res.counter, 6);
+
+        doc.$inc('counter', 2);
+        assert.deepStrictEqual(doc.getChanges(), { $inc: { counter: 2 } });
+        await doc.save();
+
+        res = await Test.findOne();
+        assert.equal(res.counter, 8);
+      });
+
       it('tries to cast to number', async function() {
         await Test.create({ counter: 0 });
         const doc = await Test.findOne();
@@ -12183,6 +12204,18 @@ describe('document', function() {
 
         doc.$inc('nested.counter', 2);
         doc.nested.counter += 3;
+        await doc.save();
+
+        const res = await Test.findById(doc);
+        assert.equal(res.nested.counter, 5);
+      });
+
+      it('treats as a $set if $inc after setting nested path (gh-16885)', async function() {
+        await Test.create({ nested: { counter: 10 } });
+        const doc = await Test.findOne();
+
+        doc.nested.counter = 3;
+        doc.$inc('nested.counter', 2);
         await doc.save();
 
         const res = await Test.findById(doc);
@@ -12266,6 +12299,56 @@ describe('document', function() {
       });
     });
 
+    it('supports Int32, Double and BigInt paths', async function() {
+      const Test = db.model('Test', new Schema({
+        int: Schema.Types.Int32,
+        double: Schema.Types.Double,
+        big: BigInt,
+        missing: BigInt
+      }));
+      const { _id } = await Test.create({ int: 1, double: 1.5, big: 2n ** 60n });
+
+      const doc = await Test.findById(_id);
+      doc.$inc('int', 2);
+      doc.$inc('double', 0.5);
+      doc.$inc('double', 1);
+      doc.$inc('big', 5n);
+      doc.$inc('missing');
+      assert.strictEqual(doc.int, 3);
+      assert.strictEqual(doc.double.valueOf(), 3);
+      assert.strictEqual(doc.big, 2n ** 60n + 5n);
+      assert.strictEqual(doc.missing, 1n);
+      assert.deepStrictEqual(doc.$getChanges(), {
+        $inc: { int: 2, double: new mongoose.Types.Double(1.5), big: 5n, missing: 1n }
+      });
+
+      // Another update in the meantime is not overwritten
+      await Test.updateOne({ _id }, { $inc: { int: 10, double: 10, big: 10n } });
+      await doc.save();
+
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.int, 13);
+      assert.strictEqual(res.double.valueOf(), 13);
+      assert.strictEqual(res.big, 2n ** 60n + 15n);
+      assert.strictEqual(res.missing, 1n);
+      const types = await Test.collection.countDocuments({
+        _id, int: { $type: 'int' }, double: { $type: 'double' }, big: { $type: 'long' }
+      });
+      assert.strictEqual(types, 1);
+    });
+
+    it('stores CastError if the increment does not fit the type of the path', async function() {
+      const Test = db.model('Test', new Schema({ int: Schema.Types.Int32, big: BigInt }));
+      const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), int: 2 ** 31 - 1, big: 1n });
+
+      doc.$inc('int', 1);
+      doc.$inc('big', 'foobar');
+      assert.strictEqual(doc.int, 2 ** 31 - 1);
+      const err = await doc.save().then(() => null, err => err);
+      assert.strictEqual(err.errors['int'].kind, 'Int32');
+      assert.strictEqual(err.errors['big'].kind, 'BigInt');
+    });
+
     it('stores CastError if trying to $inc a non-numeric path', async function() {
       const schema = new Schema({
         prop: String
@@ -12292,6 +12375,84 @@ describe('document', function() {
       await doc.save();
       const check = await Test.findOne();
       assert.equal(check.coins, 3000);
+    });
+
+    it('does not re-send saved increments when calling $inc() again after save()', async function() {
+      const Test = db.model('Test', new Schema({ num: Number, big: BigInt }));
+      const { _id } = await Test.create({ num: 0, big: 0n });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('num', 1);
+      doc.$inc('big', 1n);
+      await doc.save();
+
+      doc.$inc('num', 2);
+      doc.$inc('big', 2n);
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { num: 2, big: 2n } });
+      await doc.save();
+
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.num, 3);
+      assert.strictEqual(res.big, 3n);
+    });
+
+    it('does not re-send saved increments after bulkSave()', async function() {
+      const Test = db.model('Test', new Schema({ num: Number }));
+      const { _id } = await Test.create({ num: 0 });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('num', 1);
+      await Test.bulkSave([doc]);
+      doc.$inc('num', 2);
+      await Test.bulkSave([doc]);
+
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.num, 3);
+    });
+
+    it('still sends $inc when retrying after a failed save()', async function() {
+      const Test = db.model('Test', new Schema({ num: Number }));
+      const { _id } = await Test.create({ num: 1 });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('num', 2);
+      await Test.deleteOne({ _id });
+      await assert.rejects(doc.save(), { name: 'DocumentNotFoundError' });
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { num: 2 } });
+
+      await Test.create({ _id, num: 10 });
+      await doc.save();
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.num, 12);
+    });
+
+    it('restores increments with $restoreModifiedPathsSnapshot()', async function() {
+      const Test = db.model('Test', new Schema({ num: Number }));
+      const { _id } = await Test.create({ num: 0 });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('num', 1);
+      const snapshot = doc.$createModifiedPathsSnapshot();
+      await doc.save();
+      doc.$restoreModifiedPathsSnapshot(snapshot);
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { num: 1 } });
+    });
+
+    it('keeps increments excluded by `pathsToSave` for the next save()', async function() {
+      const Test = db.model('Test', new Schema({ saved: Number, unsaved: Number }));
+      const { _id } = await Test.create({ saved: 0, unsaved: 0 });
+      const doc = await Test.findById(_id);
+
+      doc.$inc('saved', 1);
+      doc.$inc('unsaved', 2);
+      await doc.save({ pathsToSave: ['saved'] });
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { unsaved: 2 } });
+
+      doc.$inc('saved', 1);
+      await doc.save();
+      const res = await Test.findById(_id);
+      assert.strictEqual(res.saved, 2);
+      assert.strictEqual(res.unsaved, 2);
     });
   });
 

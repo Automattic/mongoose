@@ -31,6 +31,23 @@ describe('castexpr', function() {
     assert.deepStrictEqual(res, { $gt: [{ $last: '$nums' }, 42] });
   });
 
+  it('casts $ne like the other comparison operators', function() {
+    const testSchema = new Schema({ date: Date, spent: Number, owner: Schema.Types.ObjectId });
+
+    let res = cast$expr({ $ne: ['$date', '2021-06-01'] }, testSchema);
+    assert.deepStrictEqual(res, { $ne: ['$date', new Date('2021-06-01')] });
+
+    res = cast$expr({ $ne: ['$owner', '507f1f77bcf86cd799439011'] }, testSchema);
+    assert.deepStrictEqual(res, { $ne: ['$owner', new mongoose.Types.ObjectId('507f1f77bcf86cd799439011')] });
+
+    res = cast$expr({ $and: [{ $ne: ['$spent', '42'] }, { $ne: [{ $year: '$date' }, '2021'] }] }, testSchema);
+    assert.deepStrictEqual(res, { $and: [{ $ne: ['$spent', 42] }, { $ne: [{ $year: '$date' }, 2021] }] });
+
+    assert.throws(() => {
+      cast$expr({ $ne: ['$spent', 'not a number'] }, testSchema);
+    }, /Cast to Number failed/);
+  });
+
   it('casts conditions', function() {
     const testSchema = new Schema({ price: Number, qty: Number });
 

@@ -9750,6 +9750,20 @@ describe('Model', function() {
       assert.strictEqual(obj.byName.get('missing'), null);
     });
 
+    it('applies virtuals once to map subdocuments on discriminators', function() {
+      const itemSchema = new Schema({ name: String });
+      itemSchema.virtual('count').get(v => (v ?? 0) + 1);
+      const eventSchema = new Schema({ baseItems: { type: Map, of: itemSchema } });
+      const Event = db.model('Event', eventSchema);
+      Event.discriminator('Order', new Schema({ items: { type: Map, of: itemSchema } }));
+
+      const obj = { __t: 'Order', baseItems: { a: { name: 'tea' } }, items: { b: { name: 'coffee' } } };
+      Event.applyVirtuals(obj);
+
+      assert.strictEqual(obj.baseItems.a.count, 1);
+      assert.strictEqual(obj.items.b.count, 1);
+    });
+
     it('handles virtuals in subdocuments inside maps', async function() {
       const userSchema = new Schema({
         name: String

@@ -13,6 +13,20 @@ const assert = require('assert');
 const Schema = mongoose.Schema;
 
 describe('schematype', function() {
+  let db;
+
+  before(function() {
+    db = start();
+  });
+
+  after(async function() {
+    await db.close();
+  });
+
+  beforeEach(() => db.deleteModel(/.*/));
+  afterEach(() => require('./util').clearTestData(db));
+  afterEach(() => require('./util').stopRemainingOps(db));
+
   it('honors the selected option', function() {
     const s = new Schema({ thought: { type: String, select: false } });
     assert.ok(!s.path('thought').selected);
@@ -214,6 +228,15 @@ describe('schematype', function() {
         assert.strictEqual(typeof schemaType.get, 'function');
       });
     });
+
+    it('adds a getter to only the given SchemaType class', function() {
+      class CustomType extends mongoose.SchemaType {}
+      CustomType.get(v => v + 1);
+      CustomType.get(v => v * 2);
+
+      assert.deepStrictEqual(new CustomType('test').getters.map(getter => getter(5)), [6, 10]);
+      assert.deepStrictEqual(new mongoose.SchemaType('test').getters, []);
+    });
   });
 
   it('merges default validators (gh-14070)', function() {
@@ -344,5 +367,181 @@ describe('schematype', function() {
 
     assert.deepStrictEqual(schemaType.castForQuery('$in', [1, 2]), ['1', '2']);
     assert.throws(() => schemaType.castForQuery('valueOf', 1), /Can't use valueOf/);
+  });
+
+  it('castForQuery() wraps non-array $all in an array', function() {
+    const schema = new Schema({ age: Number });
+    assert.deepStrictEqual(schema.path('age').castForQuery('$all', '42'), [42]);
+  });
+
+  describe('conflicting and combined index options', function() {
+    it('throws if index: false is combined with unique, sparse, or text', function() {
+      assert.throws(() => new Schema({ name: { type: String, index: false, unique: true } }), /`index` set to false and `unique` set to true/);
+      assert.throws(() => new Schema({ name: { type: String, unique: true, index: false } }), /`index` set to false and `unique` set to true/);
+      assert.throws(() => new Schema({ name: { type: String, index: false, sparse: true } }), /`index` set to false and `sparse` set to true/);
+      assert.throws(() => new Schema({ name: { type: String, sparse: true, index: false } }), /`index` set to false and `sparse` set to true/);
+      assert.throws(() => new Schema({ name: { type: String, index: false, text: true } }), /`index` set to false and `text` set to true/);
+    });
+
+    it('converts string index to an object if unique, sparse, or text is set', function() {
+      const schema = new Schema({
+        unique: { type: String, index: 'hashed', unique: true },
+        sparse: { type: String, index: '2dsphere', sparse: true },
+        text: { type: String, index: 'hashed', text: true }
+      });
+      assert.deepStrictEqual(schema.path('unique')._index, { type: 'hashed', unique: true });
+      assert.deepStrictEqual(schema.path('sparse')._index, { type: '2dsphere', sparse: true });
+      assert.deepStrictEqual(schema.path('text')._index, { type: 'hashed', text: true });
+    });
+
+    it('supports text with index: true', function() {
+      const schema = new Schema({ name: { type: String, index: true, text: true } });
+      assert.deepStrictEqual(schema.path('name')._index, { text: true });
+    });
+  });
+
+  describe('default()', function() {
+    it('throws if default is a schema', function() {
+      assert.throws(
+        () => new Schema({ name: { type: String, default: new Schema({}) } }),
+        /Cannot set default value of path `name` to a mongoose Schema instance/
+      );
+    });
+
+    it('uses an array as the default if called with multiple arguments', function() {
+      const schemaType = new Schema({ tags: [String] }).path('tags');
+      assert.deepStrictEqual(schemaType.default('a', 'b'), ['a', 'b']);
+      assert.deepStrictEqual(schemaType.default(), ['a', 'b']);
+    });
+  });
+
+  describe('custom schema types', function() {
+    it('static cast() gets and sets the caster', function() {
+      class CustomType extends mongoose.SchemaType {}
+      const caster = v => String(v);
+
+      assert.strictEqual(CustomType.cast(caster), caster);
+      assert.strictEqual(CustomType.cast(), caster);
+      assert.strictEqual(CustomType.cast(false)(42), 42);
+      assert.strictEqual(mongoose.SchemaType.cast(), undefined);
+    });
+
+    it('castFunction() falls back to identity function if `cast: false` and no default caster', function() {
+      const schemaType = new mongoose.SchemaType('test', { cast: false });
+      assert.strictEqual(schemaType.castFunction()(42), 42);
+    });
+
+    it('throws if cast() or toJSONSchema() is not implemented', function() {
+      const schemaType = new mongoose.SchemaType('test', {}, 'CustomType');
+      assert.throws(() => schemaType.cast(42), /does not implement a `cast\(\)` function/);
+      assert.throws(() => schemaType.toJSONSchema(), /unsupported SchemaType to JSON Schema: CustomType at path "test"/);
+    });
+
+    it('uses SchemaTypeOptions if OptionsConstructor is not set', function() {
+      class CustomType extends mongoose.SchemaType {}
+      CustomType.prototype.OptionsConstructor = null;
+      assert.ok(new CustomType('test').options instanceof mongoose.SchemaTypeOptions);
+    });
+  });
+
+  describe('validators', function() {
+    it('required(null) removes the required validator', function() {
+      const schemaType = new Schema({ name: { type: String, required: true } }).path('name');
+      assert.strictEqual(schemaType.validators.length, 1);
+
+      schemaType.required(null);
+      assert.strictEqual(schemaType.isRequired, false);
+      assert.deepStrictEqual(schemaType.validators, []);
+    });
+
+    it('skips required validator if required function returned false for a nested path', async function() {
+      const schema = new Schema({ contact: { name: String, email: { type: String, required: () => false } } });
+      const Test = db.model('Test', schema);
+      const doc = new Test({ contact: { name: 'test', email: undefined } });
+      await doc.validate();
+    });
+
+    it('skips required validator if path is not selected', async function() {
+      const schema = new Schema({ name: String, email: { type: String, required: true } });
+      const Test = db.model('Test', schema);
+      const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), name: 'test' }, { name: 1 });
+      doc.$__.cachedRequired = {};
+      await schema.path('email').doValidate(undefined, doc);
+    });
+
+    it('clones validator options that contain nested objects', async function() {
+      const schemaType = new Schema({ name: String }).path('name');
+      const options = { message: 'oops', nested: { answer: 42 } };
+      schemaType.validate(() => false, options);
+      options.nested.answer = 0;
+
+      const err = await schemaType.doValidate('test').then(() => null, err => err);
+      assert.strictEqual(err.message, 'oops');
+      assert.strictEqual(err.properties.nested.answer, 42);
+    });
+
+    it('ignores malformed validators', async function() {
+      const schemaType = new Schema({ name: String }).path('name');
+      schemaType.validators = [{ validator: 'not a function' }];
+      await schemaType.doValidate('test');
+    });
+  });
+
+  describe('doValidateSync()', function() {
+    it('skips undefined if path is not required', function() {
+      const schemaType = new Schema({ name: { type: String, validate: () => false } }).path('name');
+      assert.strictEqual(schemaType.doValidateSync(undefined), null);
+      assert.ok(schemaType.doValidateSync('test'));
+    });
+
+    it('supports regular expressions', function() {
+      const schemaType = new Schema({ name: { type: String, validate: /^foo$/ } }).path('name');
+      assert.strictEqual(schemaType.doValidateSync('bar').name, 'ValidatorError');
+      assert.ifError(schemaType.doValidateSync('foo'));
+    });
+
+    it('reports regular expression failure if a later validator succeeds', function() {
+      const validate = [{ validator: /^foo$/, message: 'must be foo' }, { validator: () => true }];
+      const schemaType = new Schema({ name: { type: String, validate } }).path('name');
+      assert.strictEqual(schemaType.doValidateSync('bar').message, 'must be foo');
+      assert.ifError(schemaType.doValidateSync('foo'));
+    });
+
+    it('ignores malformed validators', function() {
+      const schemaType = new Schema({ name: String }).path('name');
+      schemaType.validators = [null, { validator: 'not a function' }];
+      assert.ifError(schemaType.doValidateSync('test'));
+    });
+  });
+
+  describe('casting refs', function() {
+    it('leaves null and primitive values as is when initializing', function() {
+      const Test = db.model('Test', new Schema({ parent: { type: String, ref: 'Test' } }));
+      assert.strictEqual(Test.hydrate({ parent: null }).parent, null);
+      assert.strictEqual(Test.schema.path('parent').cast(null, null, true), null);
+      assert.strictEqual(Test.hydrate({ parent: 42 }).parent, 42);
+    });
+
+    it('_castRef() throws CastError if value is a primitive and not initializing', function() {
+      const schemaType = new Schema({ parent: { type: String, ref: 'Test' } }).path('parent');
+      assert.throws(() => schemaType._castRef(42), { name: 'CastError', path: 'parent' });
+    });
+
+    it('hydrates POJO set on populated path unless populated with lean', async function() {
+      const Person = db.model('Person', new Schema({ name: String }));
+      const Test = db.model('Test', new Schema({ person: { type: 'ObjectId', ref: 'Person' } }));
+      const person = await Person.create({ name: 'Alice' });
+      const { _id } = await Test.create({ person });
+
+      const doc = await Test.findById(_id).populate({ path: 'person', options: { sort: { name: 1 } } });
+      doc.person = { _id: person._id, name: 'Bob' };
+      assert.ok(doc.person instanceof Person);
+      assert.strictEqual(doc.person.name, 'Bob');
+
+      const leanDoc = await Test.findById(_id).populate({ path: 'person', options: { lean: true } });
+      leanDoc.person = { _id: person._id, name: 'Bob' };
+      assert.ok(!(leanDoc.person instanceof mongoose.Document));
+      assert.strictEqual(leanDoc.person.name, 'Bob');
+    });
   });
 });

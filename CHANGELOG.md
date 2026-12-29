@@ -1,3 +1,7 @@
+9.14.1 / 2026-12-19
+===================
+ * feat: actually upgrade MongoDB driver to ~7.10
+
 9.14.0 / 2026-12-29
 ===================
  * feat: upgrade MongoDB driver to ~7.10 #16849 [oscarmaia](https://github.com/oscarmaia)

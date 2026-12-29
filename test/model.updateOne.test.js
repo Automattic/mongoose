@@ -2835,6 +2835,38 @@ describe('model: updateOne: ', function() {
       then(doc => assert.equal(doc.label, 'updated'));
   });
 
+  it('supports discriminators if conditions select the key with $eq or $in (gh-7843)', async function() {
+    const Test = db.model('Test', new Schema({ title: String }, { discriminatorKey: 'kind' }));
+    Test.discriminator('Test1', new Schema({ count: Number }), 'test1');
+    Test.discriminator('Test2', new Schema({ label: String }), 'test2');
+
+    const { _id } = await Test.create({ kind: 'test1', title: 'foo', count: 1 });
+
+    await Test.updateOne({ _id, kind: { $eq: 'test1' } }, { count: '2' });
+    let doc = await Test.collection.findOne({ _id });
+    assert.strictEqual(doc.count, 2);
+
+    await Test.updateOne({ _id, kind: { $in: ['test1'] } }, { $inc: { count: '1' } });
+    doc = await Test.collection.findOne({ _id });
+    assert.strictEqual(doc.count, 3);
+
+    // Strict mode still removes paths that are not in the selected discriminator
+    await Test.updateOne({ _id, kind: { $eq: 'test1' } }, { title: 'bar', label: 'baz' });
+    doc = await Test.collection.findOne({ _id });
+    assert.strictEqual(doc.title, 'bar');
+    assert.ok(!('label' in doc));
+
+    // `overwriteDiscriminatorKey` uses the discriminator from the update
+    await Test.updateOne(
+      { _id, kind: { $eq: 'test1' } },
+      { $set: { kind: 'test2', label: 'baz' } },
+      { overwriteDiscriminatorKey: true }
+    );
+    doc = await Test.collection.findOne({ _id });
+    assert.strictEqual(doc.kind, 'test2');
+    assert.strictEqual(doc.label, 'baz');
+  });
+
   it('immutable createdAt (gh-7917)', async function() {
     const start = new Date().valueOf();
     const schema = Schema({

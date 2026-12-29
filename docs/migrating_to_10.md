@@ -62,6 +62,22 @@ await queryToRun.exec();
 
 `Query.prototype.merge()` copies the query's conditions, field selection, and options to the query it is called on.
 
+## Removed remaining callback support
+
+`next()` and `hasNext()` on the change streams returned by `Model.watch()` and `Connection.prototype.watch()` now throw an error if you pass a callback. In Mongoose 9, the callback was only called if opening the change stream failed. Use promises instead.
+
+```javascript
+const changeStream = User.watch();
+
+// Throws an error in Mongoose 10
+changeStream.next((err, change) => { /* ... */ });
+
+// Works in Mongoose 10
+const change = await changeStream.next();
+```
+
+Collection methods, like `User.collection.insertOne()`, now always throw an error if the connection was force closed. In Mongoose 9, they passed the error to the last argument if the last argument was a function.
+
 ## TypeScript
 
 ### Removed generic parameter from `QueryOptions`

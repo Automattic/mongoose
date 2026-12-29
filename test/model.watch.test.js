@@ -7,6 +7,24 @@ const mongoose = start.mongoose;
 const Schema = mongoose.Schema;
 
 describe('model: watch: ', function() {
+  it('next() and hasNext() throw if passed a callback', async function() {
+    const db = start();
+    const MyModel = db.model('Test', new Schema({ name: String }));
+    const changeStream = MyModel.watch();
+
+    await assert.rejects(
+      () => changeStream.next(() => {}),
+      /next\(\) no longer accepts a callback/
+    );
+    await assert.rejects(
+      () => changeStream.hasNext(() => {}),
+      /hasNext\(\) no longer accepts a callback/
+    );
+
+    await changeStream.close();
+    await db.close();
+  });
+
   describe('with buffering', function() {
     let db;
 

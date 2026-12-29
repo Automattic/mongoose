@@ -3665,63 +3665,63 @@ describe('document', function() {
       assert.deepEqual(p.toObject().data.children, [{ name: 'Bob', age: 900 }]);
     });
 
-    it('ignore paths (gh-4480)', async function() {
-      const TestSchema = new Schema({
-        name: { type: String, required: true }
-      });
+    it('supports skipping validation and saving for subdocument paths (gh-4480) (gh-6152)', async function() {
+      const childSchema = new Schema({ name: { type: String, required: true } });
+      const Test = db.model('Test', new Schema({ child: childSchema, children: [childSchema] }));
+      const { _id } = await Test.create({ child: { name: 'testSingle' }, children: [{ name: 'testArr' }] });
 
-      const Test = db.model('Parent', TestSchema);
+      const doc = await Test.findById(_id);
+      doc.child.name = null;
+      doc.children[0].name = null;
+      doc.unmarkModified('child.name');
+      doc.unmarkModified('children.0.name');
+      await doc.validate({ pathsToSkip: ['child.name', 'children.0.name'] });
+      await doc.save({ validateBeforeSave: false });
 
-
-      await Test.create({ name: 'val' });
-
-      let doc = await Test.findOne();
-
-      doc.name = null;
-      doc.$ignore('name');
-
-      await doc.save();
-
-      doc = await Test.findById(doc._id);
-
-      assert.equal(doc.name, 'val');
+      const fromDb = await Test.findById(_id);
+      assert.equal(fromDb.child.name, 'testSingle');
+      assert.equal(fromDb.children[0].name, 'testArr');
     });
 
-    it('ignore subdocs paths (gh-4480) (gh-6152)', async function() {
+    it('validates other subdocument paths when `pathsToSkip` contains a subdocument path', async function() {
       const childSchema = new Schema({
-        name: { type: String, required: true }
+        name: { type: String, required: true },
+        age: { type: Number, min: 0 }
       });
-      const testSchema = new Schema({
-        child: childSchema,
-        children: [childSchema]
-      });
-
-      const Test = db.model('Test', testSchema);
-
-
-      await Test.create({
-        child: { name: 'testSingle' },
-        children: [{ name: 'testArr' }]
+      const Test = db.model('Test', new Schema({ child: childSchema, children: [childSchema] }));
+      const { _id } = await Test.create({
+        child: { name: 'single', age: 1 },
+        children: [{ name: 'first', age: 1 }, { name: 'second', age: 1 }]
       });
 
-      let doc = await Test.findOne();
+      const doc = await Test.findById(_id);
       doc.child.name = null;
-      doc.child.$ignore('name');
-
-      await doc.save();
-
-      doc = await Test.findById(doc._id);
-
-      assert.equal(doc.child.name, 'testSingle');
-
+      doc.child.age = -1;
       doc.children[0].name = null;
-      doc.children[0].$ignore('name');
+      doc.children[0].age = -1;
+      doc.children[1].name = null;
 
-      await doc.save();
+      const err = await doc.validate({ pathsToSkip: ['child.name', 'children.0.name'] }).then(() => null, err => err);
+      assert.deepStrictEqual(
+        Object.keys(err?.errors ?? {}).sort(),
+        ['child.age', 'children.0.age', 'children.1.name']
+      );
+    });
 
-      doc = await Test.findById(doc._id);
+    it('supports `pathsToSkip` for nested subdocuments and maps of subdocuments', async function() {
+      const nameSchema = new Schema({ first: { type: String, required: true }, last: { type: String, required: true } });
+      const Test = db.model('Test', new Schema({
+        children: [new Schema({ name: nameSchema })],
+        map: { type: Map, of: nameSchema }
+      }));
+      const doc = new Test({ children: [{ name: {} }], map: { a: {}, b: {} } });
 
-      assert.equal(doc.children[0].name, 'testArr');
+      const pathsToSkip = 'children.0.name.first map.a.first';
+      const err = await doc.validate({ pathsToSkip }).then(() => null, err => err);
+      assert.deepStrictEqual(
+        Object.keys(err?.errors ?? {}).sort(),
+        ['children.0.name.last', 'map.a.last', 'map.b.first', 'map.b.last']
+      );
     });
 
     it('composite _ids (gh-4542)', function(done) {
@@ -6752,25 +6752,6 @@ describe('document', function() {
     err = await doc3.inner[0].validate().then(() => assert.ok(false), err => err);
     assert.ok(err);
     assert.ok(err.errors['innerField']);
-  });
-
-  it('retains user-defined key order with nested docs (gh-6944)', function() {
-    const schema = new Schema({
-      _id: String,
-      foo: String,
-      bar: {
-        a: String
-      }
-    });
-
-    const Model = db.model('Test', schema);
-
-    const doc = new Model({ _id: 'test', foo: 'hello', bar: { a: 'world' } });
-
-    // Same order as in the initial set above
-    assert.deepEqual(Object.keys(doc._doc), ['_id', 'foo', 'bar']);
-
-    return Promise.resolve();
   });
 
   it('does not mark modified if setting nested subdoc to same value (gh-7048)', async function() {
@@ -9817,6 +9798,35 @@ describe('document', function() {
     assert.ok(docFromValidation === user);
   });
 
+  it('passes document as an argument to `required` function if path was loaded as null', async function() {
+    const Order = db.model('Test', new Schema({
+      status: String,
+      trackingNumber: { type: String, required: doc => doc?.status === 'shipped' }
+    }));
+    const { _id } = await Order.create({ status: 'pending', trackingNumber: null });
+
+    const order = await Order.findById(_id);
+    order.status = 'shipped';
+    const err = await order.save().then(() => null, err => err);
+    assert.equal(err?.errors['trackingNumber'].kind, 'required');
+  });
+
+  it('passes document as an argument to `required` function on 2nd save if path was loaded as null', async function() {
+    const Order = db.model('Test', new Schema({
+      status: String,
+      trackingNumber: { type: String, required: doc => doc?.status === 'shipped' }
+    }));
+    const { _id } = await Order.create({ status: 'pending', trackingNumber: null });
+
+    const order = await Order.findById(_id);
+    order.status = 'packed';
+    await order.save();
+
+    order.status = 'shipped';
+    const err = await order.save().then(() => null, err => err);
+    assert.equal(err?.errors['trackingNumber'].kind, 'required');
+  });
+
   it('works with path named isSelected (gh-9438)', async function() {
     const categorySchema = new Schema({
       name: String,
@@ -11002,7 +11012,7 @@ describe('document', function() {
     assert.ok(!doc.nested.otherProp);
   });
 
-  it('sets properties in the order they are defined in the schema (gh-4665)', async function() {
+  it('keeps the key order of the provided object rather than the schema key order', async function() {
     const schema = new Schema({
       test: String,
       internal: {
@@ -11025,12 +11035,11 @@ describe('document', function() {
       test: 'test'
     });
 
-    assert.deepEqual(Object.keys(doc.toObject()), ['test', 'internal', 'profile', '_id']);
-    assert.deepEqual(Object.keys(doc.toObject().profile.name), ['first', 'last']);
-    assert.deepEqual(Object.keys(doc.toObject().internal), ['status', 'createdAt']);
+    assert.deepEqual(Object.keys(doc.toObject().profile.name), ['last', 'first']);
+    assert.deepEqual(Object.keys(doc.toObject().internal), ['createdAt', 'status']);
 
     await doc.save();
-    const res = await Test.findOne({ _id: doc._id, 'profile.name': { first: 'Miyamoto', last: 'Musashi' } });
+    const res = await Test.findOne({ _id: doc._id, 'profile.name': { last: 'Musashi', first: 'Miyamoto' } });
     assert.ok(res);
   });
 

@@ -1673,7 +1673,7 @@ describe('Model', function() {
     const t = await Temp.create({ nested: { nums: [1, 2, 3, 4, 5] } });
     t.nested.nums.pull(1);
     t.nested.nums.pull(2);
-    assert.equal(t.$__.activePaths.paths['nested.nums'], 'modify');
+    assert.ok(t.$__.activePaths.isInState('modify', 'nested.nums'));
   });
 
 
@@ -1689,7 +1689,7 @@ describe('Model', function() {
     const t = await Temp.create({ nested: { nums: [1, 2, 3, 4, 5] } });
     t.nested.nums.pull(1);
     t.nested.nums.pull(2);
-    assert.equal(t.$__.activePaths.paths['nested.nums'], 'modify');
+    assert.ok(t.$__.activePaths.isInState('modify', 'nested.nums'));
   });
 
   it('$pull should affect what you see in an array before a save', async function() {
@@ -7533,7 +7533,7 @@ describe('Model', function() {
       await users[2].save();
       users[2].name = 'I am the updated third name';
 
-      const writeOperations = User.buildBulkWriteOperations(users);
+      const writeOperations = await User.buildBulkWriteOperations(users);
 
       const desiredWriteOperations = [
         { insertOne: { document: users[0] } },
@@ -7548,7 +7548,7 @@ describe('Model', function() {
 
     });
 
-    it('throws an error when one document is invalid', () => {
+    it('throws an error when one document is invalid', async() => {
       const userSchema = new Schema({
         name: { type: String, minLength: 5 }
       });
@@ -7561,13 +7561,13 @@ describe('Model', function() {
         new User({ name: 'b' })
       ];
 
-      assert.throws(
+      await assert.rejects(
         () => User.buildBulkWriteOperations(users),
         /name: Path `name` \(`a`, length 1\) is shorter than the minimum allowed length/
       );
     });
 
-    it('throws an error if documents is not an array', function() {
+    it('throws an error if documents is not an array', async function() {
       const userSchema = new Schema({
         name: { type: String }
       });
@@ -7575,7 +7575,7 @@ describe('Model', function() {
       const User = db.model('User', userSchema);
 
 
-      assert.throws(
+      await assert.rejects(
         () => User.buildBulkWriteOperations(null),
         /bulkSave expects an array of documents to be passed/
       );
@@ -7598,14 +7598,14 @@ describe('Model', function() {
       );
     });
 
-    it('throws an error if one element is not a document', function() {
+    it('throws an error if one element is not a document', async function() {
       const userSchema = new Schema({
         name: { type: String }
       });
 
       const User = db.model('User', userSchema);
 
-      assert.throws(
+      await assert.rejects(
         () => User.buildBulkWriteOperations([
           new User({ name: 'Hafez' }),
           { name: 'I am not a document' }
@@ -7613,7 +7613,7 @@ describe('Model', function() {
         /documents\.1 was not a mongoose document/
       );
     });
-    it('skips validation when given `skipValidation` true', () => {
+    it('skips validation when given `skipValidation` true', async() => {
       const userSchema = new Schema({
         name: { type: String, minLength: 5 }
       });
@@ -7626,7 +7626,7 @@ describe('Model', function() {
         new User({ name: 'b' })
       ];
 
-      const writeOperations = User.buildBulkWriteOperations(users, { skipValidation: true });
+      const writeOperations = await User.buildBulkWriteOperations(users, { skipValidation: true });
 
       assert.equal(writeOperations.length, 3);
     });
@@ -7665,7 +7665,7 @@ describe('Model', function() {
       userToUpdate.name = 'John Doe';
 
       // Act
-      const writeOperations = User.buildBulkWriteOperations([newUser, userToUpdate], { timestamps: false, skipValidation: true });
+      const writeOperations = await User.buildBulkWriteOperations([newUser, userToUpdate], { timestamps: false, skipValidation: true });
 
       // Assert
       const timestampsOptions = writeOperations.map(writeOperationContainer => {
@@ -7687,7 +7687,7 @@ describe('Model', function() {
       userToUpdate.name = 'John Doe';
 
       // Act
-      const writeOperations = User.buildBulkWriteOperations([newUser, userToUpdate], { timestamps: true, skipValidation: true });
+      const writeOperations = await User.buildBulkWriteOperations([newUser, userToUpdate], { timestamps: true, skipValidation: true });
 
       // Assert
       const timestampsOptions = writeOperations.map(writeOperationContainer => {
@@ -7709,7 +7709,7 @@ describe('Model', function() {
       userToUpdate.name = 'John Doe';
 
       // Act
-      const writeOperations = User.buildBulkWriteOperations([newUser, userToUpdate], { skipValidation: true });
+      const writeOperations = await User.buildBulkWriteOperations([newUser, userToUpdate], { skipValidation: true });
 
       // Assert
       const timestampsOptions = writeOperations.map(writeOperationContainer => {

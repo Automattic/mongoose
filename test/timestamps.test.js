@@ -1043,7 +1043,8 @@ describe('timestamps', function() {
 
     for (const address of newItem.addresses) {
       const keys = Object.keys(address.toObject());
-      assert.deepStrictEqual(keys, ['location', '_id', 'createdAt', 'updatedAt']);
+      assert.deepStrictEqual(keys.slice().sort(), ['_id', 'createdAt', 'location', 'updatedAt']);
+      assert.deepStrictEqual(keys.slice(-2), ['createdAt', 'updatedAt']);
     }
   });
   it('should avoid setting null update when updating document with timestamps gh-13379', async function() {

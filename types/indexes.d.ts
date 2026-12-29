@@ -59,14 +59,14 @@ declare module 'mongoose' {
   type IndexDirection = 1 | -1 | '2d' | '2dsphere' | 'geoHaystack' | 'hashed' | 'text' | 'ascending' | 'asc' | 'descending' | 'desc';
   type IndexDefinition = Record<string, IndexDirection>;
 
-  interface SyncIndexesOptions extends mongodb.CreateIndexesOptions {
+  interface SyncIndexesOptions extends mongodb.CreateIndexesOptions, RemoveIndexSignature<mongodb.IndexOptions> {
     continueOnError?: boolean;
     hideIndexes?: boolean;
   }
   type ConnectionSyncIndexesResult = Record<string, OneCollectionSyncIndexesResult>;
   type OneCollectionSyncIndexesResult = Array<string> & mongodb.MongoServerError;
 
-  type IndexOptions = Omit<mongodb.CreateIndexesOptions, 'expires' | 'weights' | 'unique'> & {
+  type IndexOptions = Omit<RemoveIndexSignature<mongodb.IndexOptions>, 'weights' | 'unique'> & {
     /**
      * `expires` utilizes the `ms` module from [vercel](https://github.com/vercel/ms) allowing us to use a friendlier syntax:
      *

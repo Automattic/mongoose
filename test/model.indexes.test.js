@@ -7,6 +7,7 @@
 const start = require('./common');
 
 const assert = require('assert');
+const sinon = require('sinon');
 const random = require('./util').random;
 
 const mongoose = start.mongoose;
@@ -433,6 +434,21 @@ describe('model', function() {
           ['done', null, { email: 1 }, { unique: true, sparse: true }, 'email_1']
         ]);
       });
+
+      it('passes schema write concern as a command option, not an index option', async function() {
+        const schema = new Schema({ name: String }, { autoIndex: false, writeConcern: { w: 1 } });
+        schema.index({ name: 1 });
+        const Test = db.model('Test', schema);
+        await Test.createCollection();
+        const createIndexSpy = sinon.spy(Test.collection, 'createIndex');
+
+        await Test.createIndexes();
+
+        assert.deepStrictEqual(createIndexSpy.getCall(0).args, [{ name: 1 }, {}, { writeConcern: { w: 1 } }]);
+        const indexes = await Test.listIndexes();
+        assert.deepStrictEqual(indexes.map(index => index.name), ['_id_', 'name_1']);
+        createIndexSpy.restore();
+      });
     });
   });
 
@@ -699,6 +715,19 @@ describe('model', function() {
 
       const diff2 = await TestModel.diffIndexes();
       assert.deepEqual(diff2, { toCreate: [], toDrop: [] });
+    });
+
+    it('should not re-create a text index with `defaultLanguage` when calling syncIndexes', async function() {
+      const schema = new Schema({ title: String }, { autoIndex: false });
+      schema.index({ title: 'text' }, { defaultLanguage: 'french' });
+      const TestModel = db.model('Test', schema);
+      await TestModel.createIndexes();
+
+      const indexes = await TestModel.listIndexes();
+      assert.equal(indexes[1].default_language, 'french');
+
+      const dropped = await TestModel.syncIndexes();
+      assert.deepStrictEqual(dropped, []);
     });
 
     it('cleanIndexes (gh-6676)', async function() {

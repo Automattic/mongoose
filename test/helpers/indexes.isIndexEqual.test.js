@@ -104,4 +104,50 @@ describe('isIndexEqual', function() {
     options.weights.name = 1;
     assert.ok(isIndexEqual(key, options, dbIndex));
   });
+
+  it('handles both spellings of default language on text indexes', function() {
+    const key = { name: 'text' };
+    const dbIndex = {
+      v: 2,
+      key: { _fts: 'text', _ftsx: 1 },
+      name: 'name_text',
+      weights: { name: 1 },
+      default_language: 'french',
+      language_override: 'language',
+      textIndexVersion: 3
+    };
+
+    assert.ok(isIndexEqual(key, { default_language: 'french' }, dbIndex));
+    assert.ok(isIndexEqual(key, { defaultLanguage: 'french' }, dbIndex));
+
+    assert.ok(!isIndexEqual(key, { default_language: 'spanish' }, dbIndex));
+    assert.ok(!isIndexEqual(key, { defaultLanguage: 'spanish' }, dbIndex));
+    assert.ok(!isIndexEqual(key, {}, dbIndex));
+  });
+
+  it('handles both spellings of language override on text indexes', function() {
+    const key = { name: 'text' };
+    const dbIndex = {
+      v: 2,
+      key: { _fts: 'text', _ftsx: 1 },
+      name: 'name_text',
+      weights: { name: 1 },
+      default_language: 'english',
+      language_override: 'lang',
+      textIndexVersion: 3
+    };
+
+    assert.ok(isIndexEqual(key, { languageOverride: 'lang' }, dbIndex));
+    assert.ok(isIndexEqual(key, { language_override: 'lang' }, dbIndex));
+
+    assert.ok(!isIndexEqual(key, { languageOverride: 'locale' }, dbIndex));
+    assert.ok(!isIndexEqual(key, { language_override: 'locale' }, dbIndex));
+    assert.ok(!isIndexEqual(key, {}, dbIndex));
+
+    // MongoDB defaults to 'language'
+    dbIndex.language_override = 'language';
+    assert.ok(isIndexEqual(key, {}, dbIndex));
+    assert.ok(isIndexEqual(key, { languageOverride: 'language' }, dbIndex));
+    assert.ok(!isIndexEqual(key, { languageOverride: 'lang' }, dbIndex));
+  });
 });

@@ -659,6 +659,15 @@ function gh11997() {
   userSchema.index({ name: 1 }, { weights: { name: 1 } });
 }
 
+function textIndexLanguageOptions() {
+  const schema = new Schema({ title: String });
+  schema.index({ title: 'text' }, { defaultLanguage: 'french', languageOverride: 'lang' });
+  // @ts-expect-error  Object literal may only specify known properties, but 'default_language' does not exist in type
+  schema.index({ title: 'text' }, { default_language: 'french' });
+  // @ts-expect-error  Object literal may only specify known properties, but 'language_override' does not exist in type
+  schema.index({ title: 'text' }, { language_override: 'lang' });
+}
+
 function gh12003() {
   const baseSchemaOptions = {
     versionKey: false

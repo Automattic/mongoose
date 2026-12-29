@@ -96,5 +96,64 @@ describe('applyTimestampsToChildren', function() {
         $set: { 'l1.l2.updatedAt': now, 'l1.updatedAt': now }
       });
     });
+
+    it('does not set the same updatedAt in both $set and $setOnInsert', function() {
+      const update = {
+        $push: { 'l1.l2.l3Arr': { prop: 'test' } },
+        $setOnInsert: { 'l1.l2.l3.prop': 'test' }
+      };
+      applyTimestampsToChildren(now, update, schema);
+
+      assert.deepStrictEqual(update, {
+        $push: { 'l1.l2.l3Arr': { prop: 'test', createdAt: now, updatedAt: now } },
+        $set: { 'l1.l2.updatedAt': now, 'l1.updatedAt': now },
+        $setOnInsert: { 'l1.l2.l3.prop': 'test', 'l1.l2.l3.updatedAt': now }
+      });
+    });
+
+    it('does not set the same updatedAt in both top-level keys and $setOnInsert', function() {
+      const update = {
+        'l1.l2.l3': { prop: 'test' },
+        $setOnInsert: { 'l1.l2Arr': [] }
+      };
+      applyTimestampsToChildren(now, update, schema);
+
+      assert.deepStrictEqual(update, {
+        'l1.l2.l3': { prop: 'test', createdAt: now, updatedAt: now },
+        'l1.l2.updatedAt': now,
+        'l1.updatedAt': now,
+        $setOnInsert: { 'l1.l2Arr': [] }
+      });
+    });
+
+    it('removes user-specified updatedAt from $setOnInsert if set by $push', function() {
+      const update = {
+        $push: { 'l1.l2.l3Arr': { prop: 'test' } },
+        $setOnInsert: { 'l1.updatedAt': new Date('2010-01-01') }
+      };
+      applyTimestampsToChildren(now, update, schema);
+
+      assert.deepStrictEqual(update, {
+        $push: { 'l1.l2.l3Arr': { prop: 'test', createdAt: now, updatedAt: now } },
+        $set: { 'l1.l2.updatedAt': now, 'l1.updatedAt': now },
+        $setOnInsert: {}
+      });
+    });
+
+    it('does not set updatedAt if already in $currentDate', function() {
+      const update = {
+        $push: { 'l1.l2.l3Arr': { prop: 'test' } },
+        $setOnInsert: { 'l1.l2.l3.prop': 'test' },
+        $currentDate: { 'l1.updatedAt': true }
+      };
+      applyTimestampsToChildren(now, update, schema);
+
+      assert.deepStrictEqual(update, {
+        $push: { 'l1.l2.l3Arr': { prop: 'test', createdAt: now, updatedAt: now } },
+        $set: { 'l1.l2.updatedAt': now },
+        $setOnInsert: { 'l1.l2.l3.prop': 'test', 'l1.l2.l3.updatedAt': now },
+        $currentDate: { 'l1.updatedAt': true }
+      });
+    });
   });
 });

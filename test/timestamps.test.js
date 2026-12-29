@@ -1169,6 +1169,45 @@ describe('timestamps', function() {
       assert.ok(res.children[1].createdAt > start);
     });
   });
+
+  describe('nested timestamps in multiple update operators (gh-8809)', function() {
+    let User;
+
+    beforeEach(async function() {
+      const event = new Schema({ name: String }, { timestamps: true });
+      const profile = new Schema({ plan: String, events: [event] }, { timestamps: true });
+      db.deleteModel(/Test/);
+      User = db.model('Test', new Schema({ email: String, profile }));
+      await User.deleteMany({});
+    });
+
+    it('supports $push and $setOnInsert underneath the same subdocument', async function() {
+      const update = {
+        $push: { 'profile.events': { name: 'login' } },
+        $setOnInsert: { 'profile.plan': 'free' }
+      };
+      const inserted = await User.findOneAndUpdate({ email: 'test' }, update, { upsert: true, returnDocument: 'after' });
+      assert.equal(inserted.profile.plan, 'free');
+      assert.equal(inserted.profile.events.length, 1);
+      assert.ok(inserted.profile.updatedAt instanceof Date);
+
+      await delay(10);
+      const updated = await User.findOneAndUpdate({ email: 'test' }, update, { upsert: true, returnDocument: 'after' });
+      assert.equal(updated.profile.events.length, 2);
+      assert.ok(updated.profile.updatedAt > inserted.profile.updatedAt);
+    });
+
+    it('supports $push with $currentDate on the parent subdocument updatedAt', async function() {
+      await User.updateOne(
+        { email: 'test' },
+        { $push: { 'profile.events': { name: 'login' } }, $currentDate: { 'profile.updatedAt': true } },
+        { upsert: true }
+      );
+      const doc = await User.findOne({ email: 'test' }).orFail();
+      assert.equal(doc.profile.events.length, 1);
+      assert.ok(doc.profile.updatedAt instanceof Date);
+    });
+  });
 });
 
 async function delay(ms) {

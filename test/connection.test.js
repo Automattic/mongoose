@@ -2235,6 +2235,33 @@ describe('connections:', function() {
     ]);
   });
 
+  it('db-level aggregate runs on the database of the connection', async function() {
+    const version = await start.mongodVersion();
+    if (version[0] < 6) {
+      this.skip();
+      return;
+    }
+
+    const dbName = start.databases[1];
+    const pipeline = [
+      { $documents: [{ x: 1 }] },
+      { $lookup: { from: 'Test', pipeline: [], as: 'docs' } }
+    ];
+
+    for (const db of [start().useDb(dbName), start({ dbName })]) {
+      const Test = db.model('Test', new Schema({ _id: Number }), 'Test');
+      await Test.deleteMany({});
+      await Test.create({ _id: 42 });
+
+      assert.deepStrictEqual(await db.aggregate(pipeline), [{ x: 1, docs: [{ _id: 42, __v: 0 }] }]);
+      await db.close();
+    }
+
+    const connecting = start({ dbName });
+    assert.deepStrictEqual(await connecting.aggregate(pipeline), [{ x: 1, docs: [{ _id: 42, __v: 0 }] }]);
+    await connecting.close();
+  });
+
   it('builds indexes for models compiled while connection is stale (gh-16524)', async function() {
     const db = await mongoose.createConnection(start.uri).asPromise();
 

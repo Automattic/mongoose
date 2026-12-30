@@ -149,6 +149,21 @@ describe('castexpr', function() {
     assert.deepStrictEqual(res, { $not: { $in: [42, '$nums'] } });
   });
 
+  it('casts $not with an array argument', function() {
+    const testSchema = new Schema({ age: Number, date: Date });
+
+    let res = cast$expr({ $not: [{ $gt: ['$age', '18'] }] }, testSchema);
+    assert.deepStrictEqual(res, { $not: [{ $gt: ['$age', 18] }] });
+
+    res = cast$expr({ $and: [{ $not: [{ $lt: ['$date', '2021-06-01'] }] }] }, testSchema);
+    assert.deepStrictEqual(res, { $and: [{ $not: [{ $lt: ['$date', new Date('2021-06-01')] }] }] });
+
+    res = cast$expr({ $not: ['$age'] }, testSchema);
+    assert.deepStrictEqual(res, { $not: ['$age'] });
+
+    assert.throws(() => cast$expr({ $not: [{ $gt: ['$age', 'foo'] }] }, testSchema), /Cast to Number failed/);
+  });
+
   it('casts $round (gh-13881)', function() {
     const testSchema = new Schema({ value: Number });
 

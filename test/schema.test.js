@@ -4779,13 +4779,13 @@ describe('schema', function() {
             type: ['string', 'null'],
             minLength: 2,
             maxLength: 10,
-            pattern: '^[a-z]+$'
+            pattern: '^$|^[a-z]+$'
           },
           unicodeTag: {
             type: ['string', 'null'],
             minLength: 1,
             maxLength: 5,
-            pattern: '^[a-z]+$'
+            pattern: '^$|^[a-z]+$'
           },
           age: {
             type: ['number', 'null'],
@@ -4811,13 +4811,13 @@ describe('schema', function() {
             bsonType: ['string', 'null'],
             minLength: 2,
             maxLength: 10,
-            pattern: '^[a-z]+$'
+            pattern: '^$|^[a-z]+$'
           },
           unicodeTag: {
             bsonType: ['string', 'null'],
             minLength: 1,
             maxLength: 5,
-            pattern: '^[a-z]+$'
+            pattern: '^$|^[a-z]+$'
           },
           age: {
             bsonType: ['number', 'null'],
@@ -4888,8 +4888,8 @@ describe('schema', function() {
       assert.deepStrictEqual(schema.toJSONSchema().properties.code, {
         type: ['string', 'null'],
         allOf: [
-          { pattern: '^[a-z0-9]+$' },
-          { pattern: '[0-9]' }
+          { pattern: '^$|^[a-z0-9]+$' },
+          { pattern: '^$|[0-9]' }
         ]
       });
 
@@ -4899,6 +4899,29 @@ describe('schema', function() {
       assert.ok(validate({ _id: '0'.repeat(24), code: 'abc1' }));
       assert.ok(!validate({ _id: '0'.repeat(24), code: 'abc' }));
       assert.ok(!validate({ _id: '0'.repeat(24), code: 'ABC1' }));
+    });
+
+    it('allows the empty strings that `match` allows (gh-16940)', function() {
+      const schema = new Schema({
+        phone: { type: String, match: /^[0-9]+$/ },
+        zip: { type: String, match: /^[0-9]*$/ },
+        code: { type: String, match: /^[0-9]+$/, required: true },
+        tags: [{ type: String, match: /^[a-z]+$|^[0-9]+$/ }]
+      }, { autoCreate: false, autoIndex: false });
+
+      const { phone, zip, code, tags } = schema.toJSONSchema().properties;
+      assert.strictEqual(phone.pattern, '^$|^[0-9]+$');
+      assert.strictEqual(zip.pattern, '^[0-9]*$');
+      assert.strictEqual(code.pattern, '^[0-9]+$');
+      assert.strictEqual(tags.items.pattern, '^$|^[a-z]+$|^[0-9]+$');
+
+      const validate = new Ajv().compile(schema.toJSONSchema());
+      const _id = '0'.repeat(24);
+
+      assert.ok(validate({ _id, phone: '', zip: '', code: '1', tags: ['', 'a', '1'] }));
+      assert.ok(!validate({ _id, phone: 'a', code: '1' }));
+      assert.ok(!validate({ _id, code: '' }));
+      assert.ok(!validate({ _id, code: '1', tags: ['-'] }));
     });
 
     it('reflects imperative validator updates, removals, and clones in toJSONSchema() (gh-16940)', function() {

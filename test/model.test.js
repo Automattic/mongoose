@@ -7895,6 +7895,50 @@ describe('Model', function() {
       assert.strictEqual(userFromDb.__v, 1);
     });
 
+    it('tracks changes to subdocuments that were added before the last bulkSave()', async function() {
+      const itemSchema = new Schema({ sku: String, qty: Number });
+      const itemIsNew = [];
+      itemSchema.pre('save', function() {
+        itemIsNew.push(this.isNew);
+      });
+      const Order = db.model('Order', new Schema({
+        items: [itemSchema],
+        address: new Schema({ city: String }, { _id: false })
+      }));
+
+      const { _id } = await Order.create({});
+      const order = await Order.findById(_id);
+      order.items.push({ sku: 'a', qty: 1 });
+      order.address = { city: 'London' };
+      await Order.bulkSave([order]);
+      assert.strictEqual(order.items[0].isNew, false);
+      assert.strictEqual(order.address.isNew, false);
+
+      order.items[0].qty = 5;
+      order.address.city = 'Paris';
+      await Order.bulkSave([order]);
+      assert.deepStrictEqual(itemIsNew, [true, false]);
+
+      const fromDb = await Order.findById(_id).lean();
+      assert.strictEqual(fromDb.items[0].qty, 5);
+      assert.deepStrictEqual(fromDb.address, { city: 'Paris' });
+    });
+
+    it('saves a path that is set back to the value it had before the last bulkSave()', async function() {
+      const User = db.model('User', new Schema({ status: String }));
+
+      const user = await User.create({ status: 'active' });
+      user.status = 'paused';
+      await User.bulkSave([user]);
+
+      user.status = 'active';
+      assert.ok(user.isModified('status'));
+      await User.bulkSave([user]);
+
+      const fromDb = await User.findById(user._id).lean();
+      assert.strictEqual(fromDb.status, 'active');
+    });
+
     it('persists the version key when inserting new documents (gh-15800)', async function() {
       // Arrange
       const userSchema = new Schema({

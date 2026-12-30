@@ -2321,6 +2321,49 @@ describe('model: findOneAndUpdate:', function() {
     assert.equal(document.name, 'test');
   });
 
+  it('returns result metadata when the update is empty and `includeResultMetadata` is set', async function() {
+    const Test = db.model('Test', new Schema({ name: String }));
+    const { _id } = await Test.create({ name: 'foo' });
+    const options = { includeResultMetadata: true };
+
+    // `notInSchema` is stripped by strict mode, so both updates end up empty
+    for (const update of [{}, { notInSchema: 'bar' }]) {
+      let res = await Test.findOneAndUpdate({ _id }, update, options);
+      assert.ok(res.value instanceof Test);
+      assert.strictEqual(res.value.name, 'foo');
+      assert.strictEqual(res.ok, 1);
+      assert.deepStrictEqual(res.lastErrorObject, { n: 1, updatedExisting: true });
+
+      res = await Test.findOneAndUpdate({ _id }, update, options).lean();
+      assert.deepStrictEqual(res.value, { _id, name: 'foo', __v: 0 });
+      assert.deepStrictEqual(res.lastErrorObject, { n: 1, updatedExisting: true });
+
+      for (const lean of [false, true]) {
+        res = await Test.findOneAndUpdate({ name: 'missing' }, update, options).lean(lean);
+        assert.strictEqual(res.value, null);
+        assert.deepStrictEqual(res.lastErrorObject, { n: 0, updatedExisting: false });
+      }
+
+      await assert.rejects(
+        Test.findOneAndUpdate({ name: 'missing' }, update, options).lean().orFail(),
+        { name: 'DocumentNotFoundError' }
+      );
+    }
+  });
+
+  it('returns result metadata when the update is empty and a pre hook calls `find()`', async function() {
+    const schema = new Schema({ name: String, deleted: Boolean });
+    schema.pre(/^find/, function() {
+      this.find({ deleted: { $ne: true } });
+    });
+    const Test = db.model('Test', schema);
+    const { _id } = await Test.create({ name: 'foo' });
+
+    const res = await Test.findOneAndUpdate({ _id }, {}, { includeResultMetadata: true });
+    assert.strictEqual(res.value.name, 'foo');
+    assert.deepStrictEqual(res.lastErrorObject, { n: 1, updatedExisting: true });
+  });
+
   it('skips adding defaults to filter when passing empty update (gh-13962)', async function() {
     const schema = new Schema({
       myField: Number,

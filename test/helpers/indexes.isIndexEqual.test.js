@@ -104,4 +104,22 @@ describe('isIndexEqual', function() {
     options.weights.name = 1;
     assert.ok(isIndexEqual(key, options, dbIndex));
   });
+
+  it('compares the direction of non-text keys in compound text indexes', function() {
+    const getDbIndex = direction => ({
+      v: 2,
+      key: { _fts: 'text', _ftsx: 1, createdAt: direction },
+      name: 'name_text_createdAt',
+      weights: { name: 1 },
+      default_language: 'english',
+      language_override: 'language',
+      textIndexVersion: 3
+    });
+
+    assert.ok(isIndexEqual({ name: 'text', createdAt: -1 }, {}, getDbIndex(-1)));
+    assert.ok(isIndexEqual({ name: 'text', createdAt: 1 }, {}, getDbIndex(1)));
+    assert.ok(!isIndexEqual({ name: 'text', createdAt: -1 }, {}, getDbIndex(1)));
+    assert.ok(!isIndexEqual({ name: 'text', createdAt: 1 }, {}, getDbIndex(-1)));
+    assert.ok(!isIndexEqual({ name: 'text', createdAt: 'text' }, {}, getDbIndex(1)));
+  });
 });

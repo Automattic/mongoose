@@ -573,6 +573,49 @@ describe('document modified', function() {
       assert.ok(elapsed < 2000, 'took ' + elapsed + 'ms');
     });
 
+    it('validates many modified subdocuments without quadratic work', async function() {
+      const itemSchema = new Schema({ name: String, qty: { type: Number, max: 10 } });
+      const Test = db.model('Test', new Schema({ items: [itemSchema] }));
+      const items = Array.from({ length: 5000 }, () => ({ _id: new DocumentObjectId(), name: 'a', qty: 1 }));
+      const doc = Test.hydrate({ _id: new DocumentObjectId(), items });
+
+      for (const item of doc.items) {
+        item.qty = 2;
+      }
+      doc.items[4999].qty = 11;
+
+      const start = Date.now();
+      const err = await doc.validate().then(() => null, err => err);
+      const elapsed = Date.now() - start;
+
+      assert.deepStrictEqual(Object.keys(err.errors), ['items.4999.qty']);
+      // Comparing every subdocument with every modified path made this take
+      // ~10 seconds before this fix.
+      assert.ok(elapsed < 2000, 'took ' + elapsed + 'ms');
+    });
+
+    it('checks parents of a path in isModified()', function() {
+      const itemSchema = new Schema({ name: String, tags: [String] });
+      const Test = db.model('Test', new Schema({ items: [itemSchema], itemsCount: Number }));
+      const doc = Test.hydrate({
+        _id: new DocumentObjectId(),
+        items: [{ _id: new DocumentObjectId(), name: 'a', tags: ['b'] }]
+      });
+
+      doc.items[0].tags.push('c');
+      assert.ok(doc.isModified('items'));
+      assert.ok(doc.isModified('items.0'));
+      assert.ok(doc.isModified('items.0.tags.0'));
+      assert.ok(!doc.isModified('items.0.tags.0', { ignoreAtomics: true }));
+      assert.ok(!doc.isModified('items.0.name'));
+      assert.ok(!doc.isModified('itemsCount'));
+
+      doc.items = [{ name: 'd' }];
+      assert.ok(doc.isModified('items.0.name'));
+      assert.ok(doc.isModified('items.0.name', { ignoreAtomics: true }));
+      assert.ok(!doc.isModified('itemsCount'));
+    });
+
     it('resolves aliases in nested subdocs without running virtuals (gh-16827)', function() {
       const grandChildSchema = new Schema({ name: String });
       const childSchema = new Schema({ g: { type: grandChildSchema, alias: 'grand' } });

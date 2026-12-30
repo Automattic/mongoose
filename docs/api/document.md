@@ -211,7 +211,7 @@ Don't run validation on this path or persist changes to this path.
 ### Parameters
 
 - `path` \<string|Array\> path or paths to update
-- `val` \<number\> increment `path` by this value
+- `[val=1]` \<number|bigint|Double\> increment `path` by this value
 
 ### Returns
 

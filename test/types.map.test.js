@@ -1460,6 +1460,29 @@ describe('Map', function() {
     }
   });
 
+  it('keeps pending array changes when set() is called with an equal value on a map of arrays (gh-17006)', async function() {
+    const Test = db.model('Test', new Schema({
+      scores: { type: Map, of: [Number] }
+    }));
+
+    const doc = await Test.create({ scores: { p: [1, 2] } });
+    const arr = doc.scores.get('p');
+    arr.push(3);
+    doc.scores.set('p', arr);
+    doc.scores.get('p').push(4);
+    await doc.save();
+    let raw = await Test.collection.findOne({ _id: doc._id });
+    assert.deepStrictEqual(raw.scores.p, [1, 2, 3, 4]);
+
+    const doc2 = await Test.create({ scores: { p: [1, 2] } });
+    doc2.scores.set('p', [7]);
+    doc2.scores.set('p', [7]);
+    doc2.scores.get('p').push(3);
+    await doc2.save();
+    raw = await Test.collection.findOne({ _id: doc2._id });
+    assert.deepStrictEqual(raw.scores.p, [7, 3]);
+  });
+
   it('saves the replaced document array when set() is followed by push() on a map of document arrays', async function() {
     const Test = db.model('Test', new Schema({
       arrays: { type: Map, of: [new Schema({ n: Number }, { _id: false })] }

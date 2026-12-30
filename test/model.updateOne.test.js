@@ -1121,6 +1121,24 @@ describe('model: updateOne:', function() {
     return M.updateOne({ _id: doc._id }, { notInSchema: 1 }).exec();
   });
 
+  it('only updates array elements that match `$not` in arrayFilters', async function() {
+    const Test = db.model('Test', new Schema({ scores: [Number] }));
+
+    for (const update of [
+      (filter, update, options) => Test.updateOne(filter, update, options),
+      (filter, update, options) => Test.bulkWrite([{ updateOne: { filter, update, ...options } }])
+    ]) {
+      const { _id } = await Test.create({ scores: [1, 5, 9] });
+      await update(
+        { _id },
+        { $set: { 'scores.$[score]': 0 } },
+        { arrayFilters: [{ score: { $not: { $gte: '5' } } }] }
+      );
+      const doc = await Test.findById(_id).lean();
+      assert.deepStrictEqual(doc.scores, [0, 5, 9]);
+    }
+  });
+
   it('handles nullish update with arrayFilters', async function() {
     const schema = new Schema({ toppings: [{ name: String }] });
     const Breakfast = db.model('Test', schema);

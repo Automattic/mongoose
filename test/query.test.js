@@ -1407,6 +1407,12 @@ describe('Query', function() {
         ['path1', 'path2']);
     });
 
+    it('supports sort as an array of key-value pairs', function() {
+      const sort = [['name', 1], ['age', 'desc']];
+      assert.deepStrictEqual(new Query().setOptions({ sort }).getOptions().sort, { name: 1, age: -1 });
+      assert.deepStrictEqual(new Query().setOptions({ sort: [sort] }).getOptions().sort, { name: 1, age: -1 });
+    });
+
     it('ignores `__proto__` in options', function() {
       const q = new Query();
       q.setOptions(JSON.parse('{ "__proto__": { "schemaLevelProjections": false, "limit": 1 }, "skip": 2 }'));

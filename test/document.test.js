@@ -15897,6 +15897,59 @@ describe('document', function() {
     user.requiresEmail = true;
     await assert.rejects(() => user.save(), /invalid email/);
   });
+
+  describe('setting a path that is defined in an embedded discriminator schema', function() {
+    for (const [description, value] of [['name', undefined], ['custom value', 'click']]) {
+      describe(`with a discriminator selected by ${description}`, function() {
+        const kind = value ?? 'Click';
+        let Test;
+        let doc;
+
+        beforeEach(async function() {
+          const eventSchema = new Schema({}, { discriminatorKey: 'kind', _id: false });
+          const schema = new Schema({ event: eventSchema, events: [eventSchema] });
+          const clickSchema = new Schema({
+            count: Number,
+            label: { type: String, lowercase: true },
+            source: { type: String, immutable: true },
+            position: new Schema({ x: Number }, { _id: false })
+          }, { _id: false });
+          schema.path('event').discriminator('Click', clickSchema, value);
+          schema.path('events').discriminator('Click', clickSchema, value);
+          Test = db.model('Test', schema);
+
+          const click = { kind, count: 1, source: 'web' };
+          const { _id } = await Test.create({ event: click, events: [click] });
+          doc = await Test.findById(_id).orFail();
+        });
+
+        for (const path of ['event', 'events.0']) {
+          it(`casts and applies setters underneath \`${path}\``, async function() {
+            doc.set(`${path}.count`, '2');
+            doc.set(`${path}.label`, 'TEST');
+            doc.set(`${path}.position.x`, '3');
+            await doc.save();
+
+            const fromDb = await Test.findById(doc._id).lean().orFail();
+            const event = path === 'event' ? fromDb.event : fromDb.events[0];
+            assert.deepStrictEqual(event, { kind, count: 2, label: 'test', source: 'web', position: { x: 3 } });
+          });
+
+          it(`does not overwrite immutable paths underneath \`${path}\``, async function() {
+            doc.set(`${path}.source`, 'other');
+            assert.strictEqual(doc.get(`${path}.source`), 'web');
+          });
+
+          it(`reports cast errors underneath \`${path}\``, async function() {
+            doc.set(`${path}.count`, 'not a number');
+            const err = await doc.save().then(() => null, err => err);
+            assert.equal(err?.name, 'ValidationError');
+            assert.equal(err.errors[`${path}.count`].name, 'CastError');
+          });
+        }
+      });
+    }
+  });
 });
 
 describe('Check if instance function that is supplied in schema option is available', function() {

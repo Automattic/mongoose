@@ -843,6 +843,41 @@ describe('model query casting', function() {
     res = await Test.find({ scores: { $elemMatch: { $not: /abc/ } } });
     assert.deepStrictEqual(res.map(doc => doc.name).sort(), ['high', 'low']);
   });
+  it('casts $elemMatch inside $all on primitive arrays', async function() {
+    const Test = db.model('Test', new Schema({ name: String, scores: [Number], dates: [Date], grid: [[Number]] }));
+    await Test.create([
+      { name: 'low', scores: [1, 7], dates: ['2021-06-01'], grid: [[1, 7]] },
+      { name: 'high', scores: [1, 20], dates: ['2019-06-01'], grid: [[1, 20]] }
+    ]);
+
+    const filter = Test.find({
+      scores: { $all: [{ $elemMatch: { $gt: '5', $not: { $gte: '9' } } }, { $elemMatch: { $in: ['1'] } }] },
+      dates: { $all: [{ $elemMatch: { $gte: '2021-01-01' } }] },
+      grid: { $all: [{ $elemMatch: { $elemMatch: { $gt: '5', $lt: '9' } } }] }
+    }).cast();
+    assert.deepStrictEqual(filter, {
+      scores: { $all: [{ $elemMatch: { $gt: 5, $not: { $gte: 9 } } }, { $elemMatch: { $in: [1] } }] },
+      dates: { $all: [{ $elemMatch: { $gte: new Date('2021-01-01') } }] },
+      grid: { $all: [{ $elemMatch: { $elemMatch: { $gt: 5, $lt: 9 } } }] }
+    });
+
+    let res = await Test.find({ scores: { $all: [{ $elemMatch: { $gt: '5', $lt: '9' } }] } });
+    assert.deepStrictEqual(res.map(doc => doc.name), ['low']);
+
+    // Operators that arrays have no handler for are left as is
+    for (const $elemMatch of [{ $gt: '5', $mod: [2, 1] }, { $gt: '5', $not: { $mod: [2, 0] } }]) {
+      res = await Test.find({ scores: { $all: [{ $elemMatch }] } });
+      assert.deepStrictEqual(res.map(doc => doc.name), ['low']);
+      res = await Test.find({ scores: { $elemMatch } });
+      assert.deepStrictEqual(res.map(doc => doc.name), ['low']);
+    }
+
+    await assert.rejects(
+      Test.find({ scores: { $all: [{ $elemMatch: { $gt: 'foo' } }] } }),
+      /Cast to Number failed/
+    );
+  });
+
   it('should not throw a cast error when dealing with an array of objects in combination with $elemMatch (gh-13974)', async function() {
     const testSchema = new Schema({
       arr: [Object]

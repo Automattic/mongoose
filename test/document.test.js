@@ -12882,6 +12882,41 @@ describe('document', function() {
       assert.strictEqual(clonedUser.addresses[0].city, 'Miami', 'remaining cloned address should be Miami');
     });
 
+    it('saves changes to subdocuments in a cloned Map', async function() {
+      const { User } = createTestContext();
+      const { _id } = await User.create({
+        images: { avatar: { url: 'old', sizes: [1], thumbs: { small: { url: 'old' } } } }
+      });
+
+      const clonedUser = (await User.findById(_id)).$clone();
+      const avatar = clonedUser.images.get('avatar');
+      avatar.url = 'new';
+      avatar.sizes.push(2);
+      avatar.thumbs.get('small').url = 'new';
+
+      assert.ok(clonedUser.isModified('images.avatar.url'));
+      assert.deepStrictEqual(clonedUser.$getChanges().$set, {
+        'images.avatar.url': 'new',
+        'images.avatar.thumbs.small.url': 'new'
+      });
+      await clonedUser.save();
+
+      const fromDb = await User.findById(_id).lean();
+      assert.strictEqual(fromDb.images.avatar.url, 'new');
+      assert.deepStrictEqual(fromDb.images.avatar.sizes, [1, 2]);
+      assert.strictEqual(fromDb.images.avatar.thumbs.small.url, 'new');
+    });
+
+    it('reports validation errors of subdocuments in a cloned Map with the map key', function() {
+      const { user } = createTestContext();
+
+      const clonedUser = user.$clone();
+      clonedUser.images.get('avatar').sizes = 'not a number';
+
+      const err = clonedUser.validateSync();
+      assert.deepStrictEqual(Object.keys(err.errors), ['images.avatar.sizes.0']);
+    });
+
     it('cloned Map should be a MongooseMap', function() {
       // Arrange
       const { user } = createTestContext();
@@ -12919,7 +12954,12 @@ describe('document', function() {
     });
 
     function createTestContext() {
-      const imageSchema = new Schema({ url: String });
+      const thumbSchema = new Schema({ url: String });
+      const imageSchema = new Schema({
+        url: String,
+        sizes: [Number],
+        thumbs: { type: Map, of: thumbSchema }
+      });
       const contactSchema = new Schema({ email: String });
       const addressSchema = new Schema({
         city: String,

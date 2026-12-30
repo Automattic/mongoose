@@ -11435,6 +11435,10 @@ describe('document', function() {
     const err = await Foo.findById(_id).populate('map').then(() => null, err => err);
     assert.ok(err);
     assert.ok(err.message.includes('Cannot manually populate single nested subdoc underneath Map'), err.message);
+    await assert.rejects(
+      Foo.findById(_id).populate('map.test'),
+      /Cannot manually populate single nested subdoc underneath Map at path "map"/
+    );
   });
 
   it('handles save with undefined nested doc under subdoc (gh-11110)', async function() {

@@ -5613,4 +5613,68 @@ describe('Query', function() {
       assert.deepStrictEqual(query._fields, { 'outer.shape.name': 1, 'outer.shape.kind': 1 });
     });
   });
+
+  describe('version key when upserting with a chained update', function() {
+    for (const op of ['updateOne', 'updateMany']) {
+      const chains = {
+        'setOptions() after the update': (Test, update) => Test[op]({ name: 'a' }, update).setOptions({ upsert: true }),
+        'setOptions() before the update': (Test, update) => Test.where({ name: 'a' }).setOptions({ upsert: true })[op](update),
+        'options passed to the query\'s update': (Test, update) => Test.find()[op]({ name: 'a' }, update, { upsert: true })
+      };
+
+      for (const [description, upsert] of Object.entries(chains)) {
+        it(`${op}() sets the version key with ${description}`, async function() {
+          const Test = db.model('Test', new Schema({ name: String, age: Number }));
+
+          const update = { age: 1 };
+          await upsert(Test, update);
+          assert.deepStrictEqual(update, { age: 1 });
+          let doc = await Test.findOne().lean();
+          assert.strictEqual(doc.__v, 0);
+
+          // Does not change the version of a document that is already there
+          await Test.collection.updateOne({ _id: doc._id }, { $set: { __v: 4 } });
+          await upsert(Test, { age: 2 });
+          doc = await Test.findOne().lean();
+          assert.strictEqual(doc.age, 2);
+          assert.strictEqual(doc.__v, 4);
+        });
+      }
+
+      it(`${op}() does not overwrite a version key in the update`, async function() {
+        const Test = db.model('Test', new Schema({ name: String }));
+        await Test[op]({ name: 'a' }, { $set: { __v: 5 } }).setOptions({ upsert: true });
+        assert.strictEqual((await Test.findOne().lean()).__v, 5);
+      });
+
+      it(`${op}() respects the \`versionKey\` schema option`, async function() {
+        const Test = db.model('Test', new Schema({ name: String, age: Number }, { versionKey: false }));
+        await Test[op]({ name: 'a' }, { age: 1 }).setOptions({ upsert: true });
+        assert.ok(!('__v' in await Test.findOne().lean()));
+
+        const Test2 = db.model('Test2', new Schema({ name: String, age: Number }, { versionKey: 'version' }));
+        await Test2[op]({ name: 'a' }, { age: 1 }).setOptions({ upsert: true });
+        assert.strictEqual((await Test2.findOne().lean()).version, 0);
+      });
+
+      it(`${op}() supports update pipelines`, async function() {
+        const Test = db.model('Test', new Schema({ name: String, age: Number }));
+        await Test[op]({ name: 'a' }, [{ $set: { age: 1 } }], { updatePipeline: true }).setOptions({ upsert: true });
+        assert.strictEqual((await Test.findOne().lean()).age, 1);
+      });
+    }
+
+    it('lets optimistic concurrency detect conflicting changes', async function() {
+      const Test = db.model('Test', new Schema({ name: String, age: Number }, { optimisticConcurrency: true }));
+      await Test.updateOne({ name: 'a' }, { age: 1 }).setOptions({ upsert: true });
+
+      const doc1 = await Test.findOne();
+      const doc2 = await Test.findOne();
+      doc1.age = 2;
+      await doc1.save();
+      doc2.age = 3;
+      await assert.rejects(() => doc2.save(), { name: 'VersionError' });
+      assert.strictEqual((await Test.findOne()).age, 2);
+    });
+  });
 });

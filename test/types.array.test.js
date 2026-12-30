@@ -1298,6 +1298,25 @@ describe('types array', function() {
       assert.deepStrictEqual(doc.buffers.map(v => v.toString('hex')), ['01', '02']);
     });
 
+    it('adds arrays as a single element in an array of arrays', async function() {
+      const Test = db.model('Test', new Schema({ points: [[Number]], mixed: [] }));
+      const { _id } = await Test.create({ points: [[1, 2]], mixed: [[1, 2]] });
+
+      const doc = await Test.findById(_id).orFail();
+      doc.points.addToSet([3, 4], [5, 6]);
+      doc.points.addToSet([7, 8]);
+      doc.mixed.addToSet([3, 4]);
+      assert.deepStrictEqual(doc.$getChanges().$addToSet, {
+        points: { $each: [[3, 4], [5, 6], [7, 8]] },
+        mixed: { $each: [[3, 4]] }
+      });
+      await doc.save();
+
+      const fromDb = await Test.collection.findOne({ _id });
+      assert.deepStrictEqual(fromDb.points, [[1, 2], [3, 4], [5, 6], [7, 8]]);
+      assert.deepStrictEqual(fromDb.mixed, [[1, 2], [3, 4]]);
+    });
+
     it('works with BigInts', async function() {
       const Test = db.model('Test', new Schema({ nums: [BigInt] }));
       const doc = await Test.create({ nums: [1n, 2n] });

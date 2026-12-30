@@ -10073,6 +10073,34 @@ describe('Model', function() {
       assert.ok(!('createdAt' in obj.post));
       assert.ok(obj.post.updatedAt.valueOf(), new Date('2023-06-01T18:00:00.000Z').valueOf());
     });
+
+    it('handles subdocuments in maps', async function() {
+      const itemSchema = new Schema({ price: Number }, { _id: false, timestamps: true });
+      const cartSchema = new Schema({ items: { type: Map, of: itemSchema } }, { _id: false });
+      const userSchema = new Schema({
+        items: { type: Map, of: itemSchema },
+        cart: cartSchema,
+        carts: [cartSchema]
+      });
+      const User = db.model('User', userSchema);
+
+      const now = new Date('2023-06-01T18:00:00.000Z');
+      const obj = {
+        items: { a: { price: 1 }, b: { price: 2 } },
+        cart: { items: { c: { price: 3 } } },
+        carts: [{ items: { d: { price: 4 } } }, { items: new Map([['e', { price: 5 }]]) }, {}]
+      };
+      User.applyTimestamps(obj, { currentTime: () => now });
+      for (const item of [obj.items.a, obj.items.b, obj.cart.items.c, obj.carts[0].items.d, obj.carts[1].items.get('e')]) {
+        assert.deepStrictEqual(item.createdAt, now);
+        assert.deepStrictEqual(item.updatedAt, now);
+      }
+      assert.deepStrictEqual(obj.carts[2], {});
+
+      const empty = { items: {}, cart: { items: null } };
+      User.applyTimestamps(empty);
+      assert.deepStrictEqual(empty, { items: {}, cart: { items: null } });
+    });
   });
 
   describe('diffIndexes()', function() {

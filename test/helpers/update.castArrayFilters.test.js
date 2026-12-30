@@ -531,6 +531,25 @@ describe('castArrayFilters', function() {
     assert.deepStrictEqual(q.options.arrayFilters, [{ 'el.id': 12 }, { toString: '1' }, { 'constructor.id': '1' }]);
   });
 
+  it('uses the embedded discriminator schema for custom values, `$eq` and `$in`', function() {
+    const itemSchema = new Schema({ count: Number });
+    const clickSchema = new Schema({ count: Number, items: [itemSchema] });
+    const schema = new Schema({ events: [new Schema({}, { discriminatorKey: 'kind' })] });
+    schema.path('events').discriminator('ArrayFiltersClick', clickSchema, 'click');
+
+    for (const kind of ['click', { $eq: 'click' }, { $in: ['click'] }]) {
+      const q = new Query();
+      q.schema = schema;
+      q.updateOne({}, { $set: { 'events.$[event].items.$[item].count': 1 } }, {
+        arrayFilters: [{ 'event.kind': kind, 'event.count': '42' }, { 'item.count': '43' }]
+      });
+      castArrayFilters(q);
+
+      assert.strictEqual(q.options.arrayFilters[0]['event.count'], 42);
+      assert.strictEqual(q.options.arrayFilters[1]['item.count'], 43);
+    }
+  });
+
   it('casts `$nor` (gh-16637)', function() {
     const schema = new Schema({
       arr: [{ id: Number }]

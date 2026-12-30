@@ -619,5 +619,59 @@ describe('document modified', function() {
       // was not saved because modified state was unset
       assert.equal(b3.author, 'foo');
     });
+
+    it('should reset the modified state after calling unmarkModified on a subdocument', async function() {
+      const childSchema = new Schema({ name: String, age: Number });
+      const Test = db.model('Test', new Schema({
+        child: childSchema,
+        children: [new Schema({ name: String, child: childSchema })]
+      }));
+      const { _id } = await Test.create({
+        child: { name: 'foo', age: 1 },
+        children: [{ name: 'first' }, { name: 'foo', child: { name: 'foo', age: 1 } }]
+      });
+
+      const doc = await Test.findById(_id);
+      const paths = ['child', 'children.1', 'children.1.child'];
+      for (const path of paths) {
+        const subdoc = doc.get(path);
+        subdoc.name = 'bar';
+        assert.ok(doc.isModified(`${path}.name`));
+
+        subdoc.unmarkModified('name');
+        assert.ok(!subdoc.isModified('name'));
+        assert.ok(!doc.isModified(`${path}.name`));
+        assert.ok(!doc.isModified());
+      }
+
+      // other changes to the same subdocument are kept
+      doc.child.name = 'bar';
+      doc.child.age = 2;
+      doc.child.unmarkModified('name');
+      assert.deepEqual(doc.directModifiedPaths(), ['child.age']);
+
+      await doc.save();
+
+      const fromDb = await Test.findById(_id);
+      assert.equal(fromDb.child.name, 'foo');
+      assert.equal(fromDb.child.age, 2);
+      assert.equal(fromDb.children[1].name, 'foo');
+      assert.equal(fromDb.children[1].child.name, 'foo');
+    });
+
+    it('should not overwrite an unselected nested path in a subdocument when setting a path underneath it', async function() {
+      const Test = db.model('Test', new Schema({
+        child: new Schema({ name: String, nested: { a: Number, b: Number } })
+      }));
+      const { _id } = await Test.create({ child: { name: 'foo', nested: { a: 1, b: 2 } } });
+
+      const doc = await Test.findById(_id).select('child.name');
+      doc.child.set('nested.a', 3);
+      await doc.save();
+
+      const fromDb = await Test.findById(_id);
+      assert.equal(fromDb.child.nested.a, 3);
+      assert.equal(fromDb.child.nested.b, 2);
+    });
   });
 });

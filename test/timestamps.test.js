@@ -1094,6 +1094,98 @@ describe('timestamps', function() {
     assert.ok(doc.items[0].child.createdAt);
   });
 
+  describe('updatedAt of subdocuments with update operators other than $set', function() {
+    let Test;
+    let doc;
+    const start = new Date('2020-01-01');
+
+    beforeEach(async function() {
+      const childSchema = new Schema({ count: Number, tags: [String] }, { timestamps: true });
+      const schema = new Schema({ name: String, child: childSchema, children: [childSchema] }, { timestamps: true });
+      Test = db.model('Test', schema);
+
+      const child = { count: 1, tags: ['a'], createdAt: start, updatedAt: start };
+      doc = await Test.create({ name: 'test', child, children: [child, child] });
+    });
+
+    it('bumps updatedAt of a single nested subdocument', async function() {
+      for (const update of [
+        { $inc: { 'child.count': 1 } },
+        { $mul: { 'child.count': 2 } },
+        { $max: { 'child.count': 100 } },
+        { $push: { 'child.tags': 'b' } }
+      ]) {
+        await Test.collection.updateOne({ _id: doc._id }, { $set: { 'child.updatedAt': start } });
+        await Test.updateOne({ _id: doc._id }, update);
+
+        const { child, children } = await Test.findById(doc._id).orFail();
+        assert.ok(child.updatedAt > start, JSON.stringify(update));
+        assert.equal(child.createdAt.valueOf(), start.valueOf());
+        assert.equal(children[0].updatedAt.valueOf(), start.valueOf());
+      }
+    });
+
+    it('bumps updatedAt of the document array element that is updated', async function() {
+      await Test.updateOne({ _id: doc._id }, { $inc: { 'children.1.count': 1 } });
+      let { children } = await Test.findById(doc._id).orFail();
+      assert.equal(children[1].count, 2);
+      assert.ok(children[1].updatedAt > start);
+      assert.equal(children[0].updatedAt.valueOf(), start.valueOf());
+
+      await Test.updateOne({ _id: doc._id, 'children.count': 1 }, { $addToSet: { 'children.$.tags': 'b' } });
+      ({ children } = await Test.findById(doc._id).orFail());
+      assert.deepStrictEqual(children[0].toObject().tags, ['a', 'b']);
+      assert.ok(children[0].updatedAt > start);
+    });
+
+    it('bumps updatedAt with bulkWrite() and respects `timestamps: false`', async function() {
+      await Test.bulkWrite([
+        { updateOne: { filter: { _id: doc._id }, update: { $inc: { 'child.count': 1 } }, timestamps: false } }
+      ]);
+      let { child } = await Test.findById(doc._id).orFail();
+      assert.equal(child.count, 2);
+      assert.equal(child.updatedAt.valueOf(), start.valueOf());
+
+      await Test.bulkWrite([
+        { updateOne: { filter: { _id: doc._id }, update: { $inc: { 'child.count': 1 } } } }
+      ]);
+      ({ child } = await Test.findById(doc._id).orFail());
+      assert.equal(child.count, 3);
+      assert.ok(child.updatedAt > start);
+    });
+
+    it('does not create a missing subdocument with operators that only remove data', async function() {
+      for (const update of [
+        { $unset: { 'child.count': 1 } },
+        { $pull: { 'child.tags': 'a' } },
+        { $pullAll: { 'child.tags': ['a'] } },
+        { $pop: { 'child.tags': 1 } }
+      ]) {
+        const { insertedId } = await Test.collection.insertOne({ name: 'missing' });
+        await Test.updateOne({ _id: insertedId }, update);
+        const res = await Test.collection.findOne({ _id: insertedId });
+        assert.ok(!('child' in res), JSON.stringify(update));
+      }
+
+      const { insertedId } = await Test.collection.insertOne({ name: 'null', child: null });
+      await Test.updateOne({ _id: insertedId }, { $unset: { 'child.count': 1 } });
+      const res = await Test.collection.findOne({ _id: insertedId });
+      assert.strictEqual(res.child, null);
+    });
+
+    it('leaves updates that already touch updatedAt or remove the subdocument alone', async function() {
+      const date = new Date('2021-06-01');
+      await Test.updateOne({ _id: doc._id }, { $max: { 'child.updatedAt': date }, $unset: { 'children.0': 1 } });
+      const { child } = await Test.findById(doc._id).orFail();
+      assert.equal(child.updatedAt.valueOf(), date.valueOf());
+
+      await Test.updateOne({ _id: doc._id }, { $unset: { child: 1 }, $pull: { children: null } });
+      const res = await Test.findById(doc._id).orFail();
+      assert.strictEqual(res.child, undefined);
+      assert.equal(res.children.length, 1);
+    });
+  });
+
   describe('`timestamps: false` query option with subdocuments', function() {
     let Test;
     let doc;

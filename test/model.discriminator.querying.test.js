@@ -1074,6 +1074,17 @@ describe('model', function() {
           assert.deepEqual(pipeline, [{ $match: { name: 'Test Event' } }]);
         });
 
+        it('supports metadata stages that must be first in the pipeline', async function() {
+          const fromExec = await ImpressionEvent.aggregate([{ $collStats: { count: {} } }]);
+          assert.equal(fromExec.length, 1);
+          assert.equal(fromExec[0].count, 3);
+
+          const fromCursor = [];
+          await ImpressionEvent.aggregate([{ $collStats: { count: {} } }]).cursor().eachAsync(doc => { fromCursor.push(doc); });
+          assert.equal(fromCursor.length, 1);
+          assert.equal(fromCursor[0].count, 3);
+        });
+
         it('hides fields when discriminated model has select (gh-4991)', function(done) {
           const baseSchema = new mongoose.Schema({
             internal: {

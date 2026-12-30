@@ -114,4 +114,51 @@ describe('prepareDiscriminatorPipeline', function() {
     assert.deepStrictEqual(searchPipeline, [search, { $match: { name: 'test', __t: 'Child' } }]);
     assert.deepStrictEqual(match, { $match: { name: 'test' } });
   });
+
+  it('adds discriminator filter after stages that must be first and return documents', function() {
+    const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
+
+    const vectorSearch = { $vectorSearch: { index: 'test', path: 'embedding', queryVector: [1], numCandidates: 10, limit: 5 } };
+    const vectorSearchPipeline = [vectorSearch, { $project: { name: 1 } }];
+    prepareDiscriminatorPipeline(vectorSearchPipeline, fakeSchema);
+    assert.deepStrictEqual(vectorSearchPipeline, [vectorSearch, { $match: { __t: 'Child' } }, { $project: { name: 1 } }]);
+
+    const vectorSearchMatchPipeline = [vectorSearch, { $match: { name: 'test' } }];
+    prepareDiscriminatorPipeline(vectorSearchMatchPipeline, fakeSchema);
+    assert.deepStrictEqual(vectorSearchMatchPipeline, [vectorSearch, { $match: { name: 'test', __t: 'Child' } }]);
+
+    const rankFusion = { $rankFusion: { input: { pipelines: { byName: [{ $sort: { name: 1 } }] } } } };
+    const rankFusionPipeline = [rankFusion];
+    prepareDiscriminatorPipeline(rankFusionPipeline, fakeSchema);
+    assert.deepStrictEqual(rankFusionPipeline, [rankFusion, { $match: { __t: 'Child' } }]);
+
+    const scoreFusion = { $scoreFusion: { input: { pipelines: { byAge: [{ $score: { score: '$age' } }] }, normalization: 'none' } } };
+    const scoreFusionPipeline = [scoreFusion];
+    prepareDiscriminatorPipeline(scoreFusionPipeline, fakeSchema);
+    assert.deepStrictEqual(scoreFusionPipeline, [scoreFusion, { $match: { __t: 'Child' } }]);
+  });
+
+  it('does not add discriminator filter to stages that return metadata', function() {
+    const fakeSchema = { discriminatorMapping: { isRoot: false, key: '__t', value: 'Child' } };
+
+    const searchMetaPipeline = [{ $searchMeta: { exists: { path: 'name' } } }];
+    prepareDiscriminatorPipeline(searchMetaPipeline, fakeSchema);
+    assert.deepStrictEqual(searchMetaPipeline, [{ $searchMeta: { exists: { path: 'name' } } }]);
+
+    const collStatsPipeline = [{ $collStats: { count: {} } }];
+    prepareDiscriminatorPipeline(collStatsPipeline, fakeSchema);
+    assert.deepStrictEqual(collStatsPipeline, [{ $collStats: { count: {} } }]);
+
+    const indexStatsPipeline = [{ $indexStats: {} }];
+    prepareDiscriminatorPipeline(indexStatsPipeline, fakeSchema);
+    assert.deepStrictEqual(indexStatsPipeline, [{ $indexStats: {} }]);
+
+    const planCacheStatsPipeline = [{ $planCacheStats: {} }];
+    prepareDiscriminatorPipeline(planCacheStatsPipeline, fakeSchema);
+    assert.deepStrictEqual(planCacheStatsPipeline, [{ $planCacheStats: {} }]);
+
+    const listSearchIndexesPipeline = [{ $listSearchIndexes: {} }];
+    prepareDiscriminatorPipeline(listSearchIndexesPipeline, fakeSchema);
+    assert.deepStrictEqual(listSearchIndexesPipeline, [{ $listSearchIndexes: {} }]);
+  });
 });

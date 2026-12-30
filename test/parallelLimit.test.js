@@ -34,6 +34,41 @@ describe('parallelLimit', function() {
     assert.deepStrictEqual(results, [1, 2, 3]);
   });
 
+  it('keeps input order when a worker completes several items before another', async function() {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const values = [1, 2, 3, 4];
+    const results = await parallelLimit(values, (value, index) => {
+      if (index === 0) {
+        return pending;
+      }
+      if (index === values.length - 1) {
+        release('first');
+      }
+      return value * 2;
+    }, 2);
+
+    assert.deepStrictEqual(results, ['first', 4, 6, 8]);
+  });
+
+  it('stops taking work after an async rejection and waits for in-flight work', async function() {
+    const started = [];
+    let finished = false;
+    const result = parallelLimit([1, 2, 3, 4], async value => {
+      started.push(value);
+      if (value === 1) {
+        await new Promise(resolve => setImmediate(resolve));
+        finished = true;
+        throw new Error('later');
+      }
+      throw new Error('first');
+    }, 2);
+
+    await assert.rejects(result, /first/);
+    assert.ok(finished);
+    assert.deepStrictEqual(started, [1, 2]);
+  });
+
   it('rejects non-positive and NaN limits', async function() {
     await assert.rejects(
       () => parallelLimit([1, 2], value => Promise.resolve(value), NaN),

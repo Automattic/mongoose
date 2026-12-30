@@ -312,7 +312,8 @@ describe('eachAsync()', function() {
   it('stops fetching after `fn` throws with parallel', async function() {
     let numNextCalls = 0;
     let numFnCalls = 0;
-    const next = cb => setImmediate(() => cb(null, { num: ++numNextCalls }));
+    // First doc arrives immediately, later fetches are slower than `fn` rejecting
+    const next = cb => setTimeout(() => cb(null, { num: ++numNextCalls }), numNextCalls === 0 ? 0 : 20);
 
     // Synchronous throw: the second worker's fetch runs after the error is set
     await assert.rejects(eachAsync(next, () => { ++numFnCalls; throw new Error('sync'); }, { parallel: 2 }), /sync/);
@@ -322,8 +323,12 @@ describe('eachAsync()', function() {
     // Async rejection: the second worker's `next()` is in flight when the error is set
     numNextCalls = 0;
     numFnCalls = 0;
-    await assert.rejects(eachAsync(next, () => { ++numFnCalls; return Promise.reject(new Error('async')); }, { parallel: 2 }), /async/);
-    await new Promise(resolve => setImmediate(resolve));
+    const fn = () => {
+      ++numFnCalls;
+      return new Promise((resolve, reject) => setTimeout(() => reject(new Error('async')), 5));
+    };
+    await assert.rejects(eachAsync(next, fn, { parallel: 2 }), /async/);
+    await new Promise(resolve => setTimeout(resolve, 30));
     assert.strictEqual(numNextCalls, 2);
     assert.strictEqual(numFnCalls, 1);
   });

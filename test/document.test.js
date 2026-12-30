@@ -12315,6 +12315,89 @@ describe('document', function() {
       });
     });
 
+    it('adds the default to the increment if the path is not in the database', async function() {
+      const Test = db.model('Test', new Schema({
+        count: { type: Number, default: 5 },
+        nested: { count: { type: Number, default: 10 } },
+        zero: { type: Number, default: 0 }
+      }));
+      const { insertedId } = await Test.collection.insertOne({});
+
+      const doc = await Test.findById(insertedId);
+      assert.strictEqual(doc.count, 5);
+      doc.$inc('count', 2);
+      doc.$inc('count', 3);
+      doc.$inc('nested.count', 2);
+      doc.$inc('zero', 1);
+      assert.strictEqual(doc.count, 10);
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { count: 10, 'nested.count': 12, zero: 1 } });
+      await doc.save();
+
+      const res = await Test.findById(insertedId).lean();
+      assert.strictEqual(res.count, 10);
+      assert.strictEqual(res.nested.count, 12);
+      assert.strictEqual(res.zero, 1);
+    });
+
+    it('adds the default of Double and BigInt paths', async function() {
+      const Test = db.model('Test', new Schema({
+        double: { type: Schema.Types.Double, default: 1.5 },
+        big: { type: BigInt, default: 5n }
+      }));
+      const { insertedId } = await Test.collection.insertOne({});
+
+      const doc = await Test.findById(insertedId);
+      doc.$inc('double', 0.5);
+      doc.$inc('double', 1);
+      doc.$inc('big', 2n);
+      doc.$inc('big', 3n);
+      assert.deepStrictEqual(doc.$getChanges(), {
+        $inc: { double: new mongoose.Types.Double(3), big: 10n }
+      });
+      await doc.save();
+
+      const res = await Test.findById(insertedId);
+      assert.strictEqual(res.double.valueOf(), 3);
+      assert.strictEqual(res.big, 10n);
+    });
+
+    it('adds the default only once if the document is saved again', async function() {
+      const Test = db.model('Test', new Schema({ count: { type: Number, default: 5 } }));
+      const { insertedId } = await Test.collection.insertOne({});
+
+      const doc = await Test.findById(insertedId);
+      doc.$inc('count', 1);
+      await doc.save();
+      doc.$inc('count', 1);
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { count: 1 } });
+      await doc.save();
+
+      assert.strictEqual(doc.count, 7);
+      const res = await Test.findById(insertedId).lean();
+      assert.strictEqual(res.count, 7);
+    });
+
+    it('increments paths that are not in the schema with `strict: false`', async function() {
+      const Test = db.model('Test', new Schema({}, { strict: false }));
+      const { insertedId } = await Test.collection.insertOne({ count: 1, str: 'foo' });
+
+      let doc = await Test.findById(insertedId);
+      doc.$inc('count', '2');
+      doc.$inc('missing');
+      assert.strictEqual(doc.get('count'), 3);
+      assert.deepStrictEqual(doc.$getChanges(), { $inc: { count: 2, missing: 1 } });
+      await doc.save();
+
+      doc = await Test.findById(insertedId);
+      assert.strictEqual(doc.get('count'), 3);
+      assert.strictEqual(doc.get('missing'), 1);
+
+      doc.$inc('str', 2);
+      assert.strictEqual(doc.get('str'), 'foo');
+      const err = await doc.save().then(() => null, err => err);
+      assert.strictEqual(err.errors['str'].name, 'CastError');
+    });
+
     it('supports Int32, Double and BigInt paths', async function() {
       const Test = db.model('Test', new Schema({
         int: Schema.Types.Int32,

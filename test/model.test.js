@@ -8966,6 +8966,58 @@ describe('Model', function() {
       });
     });
 
+    it('does not replace explicitly null nested paths on POJOs', function() {
+      const Test = db.model('Test', mongoose.Schema({
+        _id: false,
+        profile: {
+          country: { type: String, default: 'US' },
+          name: { type: String, default: 'guest' }
+        },
+        settings: {
+          locale: { zone: { type: String, default: 'UTC' } },
+          theme: { type: String, default: 'light' }
+        }
+      }));
+
+      const obj = { profile: null, settings: { locale: null } };
+      const expected = { profile: null, settings: { locale: null, theme: 'light' } };
+      assert.deepStrictEqual(Test.hydrate(obj).toObject(), expected);
+      assert.strictEqual(Test.applyDefaults(obj), obj);
+      assert.deepStrictEqual(obj, expected);
+
+      const missing = { profile: undefined, settings: { locale: undefined } };
+      Test.applyDefaults(missing);
+      assert.deepStrictEqual(missing, {
+        profile: { country: 'US', name: 'guest' },
+        settings: { locale: { zone: 'UTC' }, theme: 'light' }
+      });
+    });
+
+    it('preserves null nested paths inside subdocuments and document arrays', function() {
+      const childSchema = mongoose.Schema({
+        _id: false,
+        profile: { country: { type: String, default: 'US' } }
+      });
+      const Test = db.model('Test', mongoose.Schema({
+        _id: false,
+        child: childSchema,
+        children: [childSchema]
+      }));
+
+      const obj = {
+        child: { profile: null },
+        children: [{ profile: null }, {}, { profile: { country: null } }]
+      };
+      const expected = {
+        child: { profile: null },
+        children: [{ profile: null }, { profile: { country: 'US' } }, { profile: { country: null } }]
+      };
+
+      assert.deepStrictEqual(Test.hydrate(obj).toObject(), expected);
+      assert.strictEqual(Test.applyDefaults(obj), obj);
+      assert.deepStrictEqual(obj, expected);
+    });
+
     it('applies defaults to documents', function() {
       const Test = db.model('Test', mongoose.Schema({
         _id: false,

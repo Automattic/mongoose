@@ -8,6 +8,7 @@ const start = require('./common');
 
 const assert = require('assert');
 const { once } = require('events');
+const sinon = require('sinon');
 const stream = require('stream');
 
 const Aggregate = require('../lib/aggregate');
@@ -243,6 +244,11 @@ describe('aggregate: ', function() {
         { $unwind: '$c' }
       ]);
     });
+
+    it('does not add an extra $ if field already starts with $', function() {
+      const aggregate = new Aggregate().unwind('$field');
+      assert.deepEqual(aggregate._pipeline, [{ $unwind: '$field' }]);
+    });
   });
 
   describe('match', function() {
@@ -312,6 +318,17 @@ describe('aggregate: ', function() {
         { $geoNear: { near: { type: 'Point', coordinates: [1, 2] } } },
         { $geoNear: { near: { type: 'Point', coordinates: [3, 4] } } }
       ]);
+    });
+
+    it('supports legacy coordinate pairs', function() {
+      const aggregate = new Aggregate().near({ near: [1, 2] });
+      assert.deepEqual(aggregate._pipeline, [{ $geoNear: { near: [1, 2] } }]);
+    });
+
+    it('throws if argument is nullish or missing `near`', function() {
+      const aggregate = new Aggregate();
+      assert.throws(() => aggregate.near(), /must be called with non-nullish argument/);
+      assert.throws(() => aggregate.near({}), /argument must have a `near` property/);
     });
 
     it('works with discriminators (gh-3304)', function() {
@@ -441,6 +458,14 @@ describe('aggregate: ', function() {
       assert.equal(aggregate._model, model);
       assert.equal(aggregate.model(), model);
     });
+
+    it('sets collation from schema options', function() {
+      const collation = { locale: 'en_US', strength: 1 };
+      const M = db.model('Test', new Schema({ name: String }, { collation }));
+      const aggregate = new Aggregate();
+      aggregate.model(M);
+      assert.deepEqual(aggregate.options.collation, collation);
+    });
   });
 
   describe('option()', function() {
@@ -450,6 +475,37 @@ describe('aggregate: ', function() {
       assert.strictEqual(Object.getPrototypeOf(aggregate.options), Object.prototype);
       assert.strictEqual(aggregate.options.middleware, undefined);
       assert.strictEqual(aggregate.options.maxTimeMS, 1000);
+    });
+  });
+
+  describe('session()', function() {
+    it('sets session, and removes session if called with null', async function() {
+      const session = await db.startSession();
+      const aggregate = new Aggregate();
+
+      assert.strictEqual(aggregate.session(session), aggregate);
+      assert.strictEqual(aggregate.options.session, session);
+
+      aggregate.session(null);
+      assert.ok(!('session' in aggregate.options));
+      await session.endSession();
+    });
+  });
+
+  describe('collation()', function() {
+    it('works', function() {
+      const collation = { locale: 'en_US', strength: 1 };
+      const aggregate = new Aggregate();
+      assert.strictEqual(aggregate.collation(collation), aggregate);
+      assert.deepEqual(aggregate.options.collation, collation);
+    });
+  });
+
+  describe('search()', function() {
+    it('works', function() {
+      const search = { text: { query: 'baseball', path: 'plot' } };
+      const aggregate = new Aggregate().search(search);
+      assert.deepEqual(aggregate._pipeline, [{ $search: search }]);
     });
   });
 
@@ -470,6 +526,16 @@ describe('aggregate: ', function() {
       const aggregate = new Aggregate();
       aggregate.redact({ $eq: ['$level', 5] }, '$$PRUNE', '$$DESCEND');
       assert.deepEqual(aggregate._pipeline, pipelineResult);
+    });
+    it('throws if thenExpr or elseExpr is an invalid string', function() {
+      const aggregate = new Aggregate();
+      const expected = /must be either \$\$DESCEND, \$\$PRUNE or \$\$KEEP/;
+      assert.throws(() => aggregate.redact({ $eq: ['$level', 5] }, 'PRUNE', '$$DESCEND'), expected);
+      assert.throws(() => aggregate.redact({ $eq: ['$level', 5] }, '$$PRUNE', 'DESCEND'), expected);
+    });
+    it('throws if called with 2 arguments', function() {
+      const aggregate = new Aggregate();
+      assert.throws(() => aggregate.redact({ $eq: ['$level', 5] }, '$$PRUNE'), /Invalid arguments/);
     });
   });
 
@@ -596,6 +662,10 @@ describe('aggregate: ', function() {
         assert.deepEqual(aggregate._pipeline,
           [{ $replaceRoot: { newRoot: '$myNewRoot' } }]);
       });
+      it('does not add an extra $ if string already starts with $', function() {
+        const aggregate = new Aggregate().replaceRoot('$myNewRoot');
+        assert.deepEqual(aggregate._pipeline, [{ $replaceRoot: { newRoot: '$myNewRoot' } }]);
+      });
       it('works with an object (gh-6474)', function() {
         const aggregate = new Aggregate();
 
@@ -622,6 +692,11 @@ describe('aggregate: ', function() {
 
         aggregate.sortByCount('countedField');
 
+        assert.deepEqual(aggregate._pipeline, [{ $sortByCount: '$countedField' }]);
+      });
+
+      it('does not add an extra $ if string already starts with $', function() {
+        const aggregate = new Aggregate().sortByCount('$countedField');
         assert.deepEqual(aggregate._pipeline, [{ $sortByCount: '$countedField' }]);
       });
 
@@ -872,6 +947,52 @@ describe('aggregate: ', function() {
       assert.ok(output.stages || output.queryPlanner);
     });
 
+    it('explain() throws if pipeline is empty', async function() {
+      const aggregate = new Aggregate([], db.model('Employee'));
+      await assert.rejects(aggregate.explain(), /Aggregate has empty pipeline/);
+    });
+
+    it('exec() and explain() throw if passed a callback', async function() {
+      const aggregate = db.model('Employee').aggregate([{ $match: {} }]);
+      await assert.rejects(aggregate.exec(() => {}), /exec\(\) no longer accepts a callback/);
+      await assert.rejects(aggregate.explain(() => {}), /explain\(\) no longer accepts a callback/);
+    });
+
+    it('exec() and explain() work if options is null', async function() {
+      const aggregate = db.model('Employee').aggregate([{ $match: { name: 'Alice' } }]);
+      aggregate.options = null;
+
+      const docs = await aggregate.exec();
+      assert.deepStrictEqual(docs.map(doc => doc.name), ['Alice']);
+
+      const output = await aggregate.explain();
+      assert.ok(output.stages || output.queryPlanner);
+    });
+
+    it('returns a cursor if `cursor` option is set', async function() {
+      const cursor = await db.model('Employee').
+        aggregate([{ $match: { name: 'Alice' } }]).
+        option({ cursor: { batchSize: 1 } }).
+        exec();
+
+      const doc = await cursor.next();
+      assert.strictEqual(doc.name, 'Alice');
+      await cursor.close();
+    });
+
+    it('uses session from transactionAsyncLocalStorage', async function() {
+      const m = new mongoose.Mongoose({ transactionAsyncLocalStorage: true });
+      await m.connect(start.uri);
+      const session = await m.startSession();
+      const aggregate = m.model('Test', new Schema({ name: String })).aggregate([{ $match: {} }]);
+
+      await m.transactionAsyncLocalStorage.run({ session }, () => aggregate.exec());
+      assert.strictEqual(aggregate.options.session, session);
+
+      await session.endSession();
+      await m.disconnect();
+    });
+
     describe('error when empty pipeline', function() {
       it('without a callback', function() {
         const agg = new Aggregate([], db.model('Employee'));
@@ -883,6 +1004,10 @@ describe('aggregate: ', function() {
           assert.ok(error);
           assert.ok(error.message.indexOf('empty pipeline') !== -1, error.message);
         });
+      });
+
+      it('with a connection', async function() {
+        await assert.rejects(db.aggregate([]).exec(), /Aggregate has empty pipeline/);
       });
     });
 
@@ -1093,6 +1218,43 @@ describe('aggregate: ', function() {
             assert.ok(calledPost[0].stages || calledPost[0].queryPlanner);
           });
       });
+
+      it('error handler with explain() error', async function() {
+        const s = new Schema({ name: String });
+
+        const calledWith = [];
+        s.post('aggregate', function(error, res, next) {
+          calledWith.push(error);
+          next();
+        });
+
+        const M = db.model('Test', s);
+
+        const error = await M.aggregate([{ $fakeStage: { name: 'test' } }]).explain().then(() => null, err => err);
+
+        assert.match(error.message, /Unrecognized pipeline stage/);
+        assert.deepStrictEqual(calledWith, [error]);
+      });
+
+      it('error handler with pre error in explain()', async function() {
+        const s = new Schema({ name: String });
+
+        const calledWith = [];
+        s.pre('aggregate', function() {
+          throw new Error('woops');
+        });
+        s.post('aggregate', function(error, res, next) {
+          calledWith.push(error);
+          next();
+        });
+
+        const M = db.model('Test', s);
+
+        const error = await M.aggregate([{ $match: { name: 'test' } }]).explain().then(() => null, err => err);
+
+        assert.strictEqual(error.message, 'woops');
+        assert.deepStrictEqual(calledWith, [error]);
+      });
     });
 
     it('readPref from schema (gh-5522)', function() {
@@ -1127,6 +1289,18 @@ describe('aggregate: ', function() {
       .then(() => null, err => err);
     assert.ok(err instanceof Error);
     assert.equal(err.name, 'MongoServerError');
+
+    const caught = await MyModel.aggregate([{ $group: { foo: 'bar' } }]).catch(err => err);
+    assert.equal(caught.name, 'MongoServerError');
+  });
+
+  it('finally()', async function() {
+    const MyModel = db.model('Test', {});
+
+    let called = 0;
+    const res = await MyModel.aggregate([{ $match: {} }]).finally(() => { ++called; });
+    assert.deepStrictEqual(res, []);
+    assert.strictEqual(called, 1);
   });
 
   it('cursor() without options (gh-3855)', function() {
@@ -1348,6 +1522,38 @@ describe('aggregate: ', function() {
     assert.ok(driverCursor.closed);
   });
 
+  describe('cursor() with global maxTimeMS and allowDiskUse', function() {
+    afterEach(function() {
+      sinon.restore();
+      delete db.base.options.maxTimeMS;
+      delete db.base.options.allowDiskUse;
+    });
+
+    it('applies global maxTimeMS and allowDiskUse', async function() {
+      db.base.options.maxTimeMS = 1234;
+      db.base.options.allowDiskUse = true;
+      const Test = db.model('Test', new Schema({ name: String }));
+      await Test.create({ name: 'test1' });
+      const aggregateSpy = sinon.spy(Test.collection, 'aggregate');
+
+      await Test.aggregate([{ $match: {} }]).cursor().next();
+
+      const options = aggregateSpy.args[0][1];
+      assert.strictEqual(options.maxTimeMS, 1234);
+      assert.strictEqual(options.allowDiskUse, true);
+    });
+
+    it('lets aggregate-level allowDiskUse override global', async function() {
+      db.base.options.allowDiskUse = true;
+      const Test = db.model('Test', new Schema({ name: String }));
+      const aggregateSpy = sinon.spy(Test.collection, 'aggregate');
+
+      await Test.aggregate([{ $match: {} }]).allowDiskUse(false).cursor().next();
+
+      assert.strictEqual(aggregateSpy.args[0][1].allowDiskUse, false);
+    });
+  });
+
   describe('Mongo 3.6 options', function() {
     before(async function() {
       await onlyTestAtOrAbove('3.6', this);
@@ -1402,6 +1608,14 @@ describe('aggregate: ', function() {
         }
       });
     }, /Aggregate `near\(\)` argument has invalid coordinates, got ""/);
+  });
+
+  it('throws error if calling near() with falsy non-number coordinates', function() {
+    const aggregate = new Aggregate();
+    const expected = /Aggregate `near\(\)` argument has invalid coordinates/;
+    assert.throws(() => aggregate.near({ near: { type: 'Point', coordinates: [undefined, 1] } }), expected);
+    assert.throws(() => aggregate.near({ near: { type: 'Point', coordinates: [1, null] } }), expected);
+    assert.throws(() => aggregate.near({ near: ['', 1] }), expected);
   });
 
   it('cursor() errors out if schema pre aggregate hook throws an error (gh-15279)', async function() {

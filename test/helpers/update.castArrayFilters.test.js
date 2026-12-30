@@ -545,4 +545,43 @@ describe('castArrayFilters', function() {
 
     assert.strictEqual(q.options.arrayFilters[0].$nor[0]['el.id'], 12);
   });
+
+  it('casts operators under `$not` for array elements', function() {
+    const schema = new Schema({
+      nums: [Number],
+      docs: [{ tags: [String], items: [{ qty: Number }], single: new Schema({ qty: Number }, { _id: false }) }]
+    });
+    const q = new Query();
+    q.schema = schema;
+
+    q.updateOne({}, { $set: { 'nums.$[num]': 0, 'docs.$[doc].tags': [] } }, {
+      arrayFilters: [
+        { num: { $not: { $gte: '5', $in: ['1', '2'] } } },
+        {
+          'doc.tags': { $not: { $in: [1] } },
+          'doc.items': { $not: { $elemMatch: { qty: '3' } } },
+          'doc.single': { $not: { $eq: { qty: '4' } } }
+        }
+      ]
+    });
+    castArrayFilters(q);
+
+    assert.deepStrictEqual(q.options.arrayFilters[0], { num: { $not: { $gte: 5, $in: [1, 2] } } });
+    assert.deepStrictEqual(q.options.arrayFilters[1]['doc.tags'], { $not: { $in: ['1'] } });
+    assert.strictEqual(q.options.arrayFilters[1]['doc.items'].$not.$elemMatch.qty, 3);
+    assert.strictEqual(q.options.arrayFilters[1]['doc.single'].$not.$eq.qty, 4);
+  });
+
+  it('keeps regular expressions under `$not` for array elements', function() {
+    const schema = new Schema({ tags: [String] });
+    const q = new Query();
+    q.schema = schema;
+
+    q.updateOne({}, { $set: { 'tags.$[tag]': 'other' } }, {
+      arrayFilters: [{ tag: { $not: /^a/ } }]
+    });
+    castArrayFilters(q);
+
+    assert.deepStrictEqual(q.options.arrayFilters, [{ tag: { $not: /^a/ } }]);
+  });
 });

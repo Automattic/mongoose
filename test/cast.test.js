@@ -4,7 +4,7 @@
 
 'use strict';
 
-require('./common');
+const { mongoose } = require('./common');
 
 const Schema = require('../lib/schema');
 const assert = require('assert');
@@ -124,6 +124,59 @@ describe('cast: ', function() {
     });
   });
 
+  describe('geo queries on nested paths', function() {
+    let schema;
+
+    beforeEach(function() {
+      schema = new Schema({ loc: { long: Number, lat: Number } });
+    });
+
+    it('throws if $within has no shape', function() {
+      assert.throws(() => cast(schema, { loc: { $within: {} } }), /Bad \$within parameter: {"\$within":{}}/);
+    });
+
+    it('throws if $geoWithin has no shape', function() {
+      assert.throws(() => cast(schema, { loc: { $geoWithin: {} } }), /Bad \$geoWithin parameter: {"\$geoWithin":{}}/);
+    });
+
+    it('casts coordinates in GeometryCollection', function() {
+      const geometries = [{ type: 'Point', coordinates: ['1', '2'] }, { type: 'LineString', coordinates: [['1', '2'], ['3', '4']] }];
+      const filter = cast(schema, { loc: { $geoIntersects: { $geometry: { type: 'GeometryCollection', geometries } } } });
+      assert.deepStrictEqual(filter.loc.$geoIntersects.$geometry, {
+        type: 'GeometryCollection',
+        geometries: [{ type: 'Point', coordinates: [1, 2] }, { type: 'LineString', coordinates: [[1, 2], [3, 4]] }]
+      });
+    });
+
+    it('throws if $geoWithin $geometry is not a Polygon or MultiPolygon', function() {
+      assert.throws(
+        () => cast(schema, { loc: { $geoWithin: { $geometry: { type: 'Point', coordinates: [1, 2] } } } }),
+        /Invalid geoJSON type for \$geoWithin "Point", must be "Polygon" or "MultiPolygon"/
+      );
+    });
+
+    it('casts $minDistance and $maxDistance alongside $geometry', function() {
+      const $geometry = { type: 'Point', coordinates: ['1', '2'] };
+      assert.deepStrictEqual(
+        cast(schema, { loc: { $near: { $geometry, $minDistance: '5', $maxDistance: '10' } } }),
+        { loc: { $near: { $geometry: { type: 'Point', coordinates: [1, 2] }, $minDistance: 5, $maxDistance: 10 } } }
+      );
+    });
+
+    it('supports Mongoose subdocuments and arrays', function() {
+      const pointSchema = new Schema({ type: String, coordinates: [Number] }, { _id: false });
+      const Test = new mongoose.Mongoose().model('Test', new Schema({ point: pointSchema, center: [] }));
+      const doc = new Test({ point: { type: 'Point', coordinates: [1, 2] }, center: [['1', '2'], '3'] });
+
+      const nearFilter = cast(schema, { loc: { $near: { $geometry: doc.point } } });
+      assert.ok(!(nearFilter.loc.$near.$geometry instanceof mongoose.Document));
+      assert.deepEqual(nearFilter, { loc: { $near: { $geometry: { type: 'Point', coordinates: [1, 2] } } } });
+
+      const withinFilter = cast(schema, { loc: { $geoWithin: { $center: doc.center } } });
+      assert.deepStrictEqual(withinFilter.loc.$geoWithin.$center.toObject(), [[1, 2], 3]);
+    });
+  });
+
   describe('bitwise query operators: ', function() {
     it('with a number', function() {
       const schema = new Schema({ x: Buffer });
@@ -164,6 +217,76 @@ describe('cast: ', function() {
       assert.ok(res.$expr);
       assert.deepEqual(res.$expr.$gt, ['$spent', '$budget']);
     });
+  });
+
+  it('throws if filter is an array', function() {
+    assert.throws(() => cast(new Schema({ x: Number }), [{ x: 1 }]), /Query filter must be an object, got an array/);
+  });
+
+  it('returns nullish filter as is', function() {
+    assert.strictEqual(cast(new Schema({ x: Number }), null), null);
+  });
+
+  it('throws if logical operator is not an array', function() {
+    assert.throws(() => cast(new Schema({ x: Number }), { $or: { x: 1 } }), { name: 'CastError', kind: 'Array', path: '$or' });
+  });
+
+  it('throws if $where is not a string or function', function() {
+    assert.throws(() => cast(new Schema({ x: Number }), { $where: 42 }), /Must have a string or function for \$where/);
+  });
+
+  it('casts top-level $elemMatch', function() {
+    assert.deepStrictEqual(cast(new Schema({ x: Number }), { $elemMatch: { x: '42' } }), { $elemMatch: { x: 42 } });
+  });
+
+  it('uses base schema if discriminator key in logical operator does not match a discriminator', function() {
+    const schema = new Schema({ x: Number });
+    assert.deepStrictEqual(
+      cast(schema, { $or: [{ __t: 'NotFound', x: '42' }] }),
+      { $or: [{ __t: 'NotFound', x: 42 }] }
+    );
+  });
+
+  it('uses embedded discriminator schema in logical operators underneath $elemMatch', function() {
+    const eventSchema = new Schema({}, { discriminatorKey: 'kind' });
+    const schema = new Schema({ events: [eventSchema] }, { discriminatorKey: 'kind' });
+    schema.path('events').discriminator('A', new Schema({ prop: Number }));
+    schema.path('events').discriminator('B', new Schema({ prop: Boolean }));
+    const Test = new mongoose.Mongoose().model('Test', schema);
+    Test.discriminator('TestA', new Schema({ prop: String }), 'A');
+
+    const $or = [{ kind: 'A', prop: '42' }, { kind: 'B', prop: 'true' }];
+    assert.deepStrictEqual(
+      cast(Test.schema, { events: { $elemMatch: { $or } } }, null, Test.find()),
+      { events: { $elemMatch: { $or: [{ kind: 'A', prop: 42 }, { kind: 'B', prop: true }] } } }
+    );
+  });
+
+  it('uses root discriminators in nested logical operators if filter has discriminator key', function() {
+    const Test = new mongoose.Mongoose().model('Test', new Schema({}, { discriminatorKey: 'kind' }));
+    Test.discriminator('A', new Schema({ prop: String }));
+    Test.discriminator('B', new Schema({ prop: Number }));
+
+    assert.deepStrictEqual(
+      cast(Test.schema, { kind: 'A', $and: [{ $or: [{ kind: 'B', prop: '42' }] }] }),
+      { kind: 'A', $and: [{ $or: [{ kind: 'B', prop: 42 }] }] }
+    );
+  });
+
+  it('supports logical operators underneath $all and $elemMatch on Mixed arrays', function() {
+    const schema = new Schema({ arr: [] });
+    assert.deepStrictEqual(
+      cast(schema, { arr: { $all: [{ $elemMatch: { $or: [{ x: 1 }] } }] } }),
+      { arr: { $all: [{ $elemMatch: { $or: [{ x: 1 }] } }] } }
+    );
+  });
+
+  it('keeps explicit undefined on embedded discriminator paths unless stripped by strictQuery', function() {
+    const schema = new Schema({ events: [new Schema({}, { discriminatorKey: 'kind' })] });
+    schema.path('events').discriminator('A', new Schema({ prop: Number }));
+
+    assert.deepStrictEqual(cast(schema, { 'events.prop': undefined }), { 'events.prop': undefined });
+    assert.deepStrictEqual(cast(schema, { 'events.prop': undefined }, { strictQuery: true }), {});
   });
 
   it('uses nested schema strict by default (gh-11291)', function() {

@@ -1,4 +1,19 @@
-9.14.1 / 2026-12-19
+9.14.2 / 2026-12-30
+===================
+ * fix(cast): improve handling for undefined on unknown nested path properties, fix $or in bulkWrite with discriminators, and others #16997
+ * fix(populate): avoid marking populated map as modified for save() #16991 #16980
+ * fix: use the cloned query's session for populate #16643 [AbdelrahmanHafez](https://github.com/AbdelrahmanHafez)
+ * fix(model): detect language_override changes in text index comparisons #16989 [utkarsh623](https://github.com/utkarsh623)
+ * fix: set updatedAt when an update replaces a document array element with a positional operator #16987 [bflykky](https://github.com/bflykky)
+ * fix: avoid sending already saved $inc() values again on next save() #16968 #16885
+ * fix(query): cast $ne in $expr like the other comparison operators #16984 [amalsaidov](https://github.com/amalsaidov)
+ * fix: use discriminator schema when filter selects the key with $eq or $in #16985 #7843 [bflykky](https://github.com/bflykky)
+ * fix(connection): use timestamps.currentTime in bulkWrite() updateOne and updateMany #16990 [BackendCat](https://github.com/BackendCat)
+ * fix(query): support array arguments for $atan2, $abs, $size and similar operators in $expr #16975
+ * fix(query): cast operators under $not for array elements in arrayFilters #16993 [zeeshanalico](https://github.com/zeeshanalico)
+ * fix(schema): stop applying timestamps to omitted child schemas #16966
+
+9.14.1 / 2026-12-29
 ===================
  * feat: actually upgrade MongoDB driver to ~7.10
 

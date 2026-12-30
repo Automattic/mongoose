@@ -487,6 +487,97 @@ describe('Map', function() {
       assert.equal(event.scenes.get('bar').name, 'bar');
     });
 
+    it('does not mark populated values as modified or overwrite ids without a matching document', async function() {
+      const User = db.model('User', new mongoose.Schema({ name: String }));
+      const Team = db.model('Team', new mongoose.Schema({
+        name: String,
+        members: { type: Map, of: { type: 'ObjectId', ref: 'User' } }
+      }));
+
+      const user = await User.create({ name: 'Ann' });
+      const deletedId = new mongoose.Types.ObjectId();
+      const { _id } = await Team.create({ members: { a: user._id, b: deletedId } });
+
+      let team = await Team.findById(_id).populate(['members.a', 'members.b']);
+      assert.strictEqual(team.members.get('a').name, 'Ann');
+      assert.deepStrictEqual(team.modifiedPaths(), []);
+      team.name = 'updated';
+      await team.save();
+      assert.deepStrictEqual((await Team.findById(_id).lean()).members, { a: user._id, b: deletedId });
+
+      team = await Team.findById(_id).populate('members');
+      assert.deepStrictEqual(team.modifiedPaths(), []);
+      assert.strictEqual(team.members.get('a').name, 'Ann');
+      assert.deepStrictEqual(team.members.get('b'), deletedId);
+      team.members.set('c', user);
+      assert.deepStrictEqual(team.$getChanges(), { $set: { 'members.c': user._id } });
+    });
+
+    it('depopulates when saving the whole map', async function() {
+      const User = db.model('User', new mongoose.Schema({ name: String }));
+      const ref = { type: 'ObjectId', ref: 'User' };
+      const Team = db.model('Team', new mongoose.Schema({
+        members: { type: Map, of: ref },
+        groups: { type: Map, of: [ref] },
+        nested: { type: Map, of: { type: Map, of: ref } }
+      }));
+
+      const { _id: userId } = await User.create({ name: 'Ann' });
+      const deletedId = new mongoose.Types.ObjectId();
+      const expected = { members: { a: userId, b: deletedId }, groups: { a: [userId] }, nested: { x: { a: userId } } };
+      const { _id } = await Team.create(expected);
+
+      const team = await Team.findById(_id).populate(['members', 'groups.a', 'nested.x.a']);
+      assert.deepStrictEqual(team.modifiedPaths(), []);
+      assert.strictEqual(team.members.get('a').name, 'Ann');
+      assert.strictEqual(team.groups.get('a')[0].name, 'Ann');
+      assert.strictEqual(team.nested.get('x').get('a').name, 'Ann');
+
+      team.markModified('members');
+      team.markModified('groups');
+      team.markModified('nested');
+      await team.save();
+      const { members, groups, nested } = await Team.findById(_id).lean();
+      assert.deepStrictEqual({ members, groups, nested }, expected);
+    });
+
+    it('throws when populating a map of maps with `$*.$*`', async function() {
+      const User = db.model('User', new mongoose.Schema({ name: String }));
+      const Team = db.model('Team', new mongoose.Schema({
+        nested: { type: Map, of: { type: Map, of: { type: 'ObjectId', ref: 'User' } } }
+      }));
+
+      const user = await User.create({ name: 'Ann' });
+      await Team.create({ nested: { x: { a: user._id } } });
+      await assert.rejects(Team.findOne().populate('nested.$*.$*'), /do not support keys that start with "\$"/);
+    });
+
+    it('tracks changes to populated arrays in maps', async function() {
+      const User = db.model('User', new mongoose.Schema({ name: String }));
+      const Team = db.model('Team', new mongoose.Schema({
+        groups: { type: Map, of: [{ type: 'ObjectId', ref: 'User' }] }
+      }));
+
+      const [user1, user2, user3] = await User.create([{ name: 'Ann' }, { name: 'Bob' }, { name: 'Cat' }]);
+      const deletedId = new mongoose.Types.ObjectId();
+      const { _id } = await Team.create({ groups: { a: [user1._id, deletedId] } });
+
+      let team = await Team.findById(_id).populate('groups.$*');
+      assert.deepStrictEqual(team.modifiedPaths(), []);
+      assert.strictEqual(team.groups.get('a')[0].name, 'Ann');
+      team.groups.get('a').push(user2);
+      await team.save();
+
+      team = await Team.findById(_id).populate('groups.a');
+      assert.deepStrictEqual(team.modifiedPaths(), []);
+      assert.strictEqual(team.groups.get('a')[0].name, 'Ann');
+      team.groups.get('a').push(user3);
+      await team.save();
+
+      const { groups } = await Team.findById(_id).lean();
+      assert.deepStrictEqual(groups, { a: [user1._id, deletedId, user2._id, user3._id] });
+    });
+
     it('handles populating path of subdoc (gh-9359)', async function() {
       const bookSchema = Schema({
         author: {
@@ -1367,6 +1458,29 @@ describe('Map', function() {
       assert.strictEqual(changes.$pullAll, undefined, method);
       assert.strictEqual(changes.$addToSet, undefined, method);
     }
+  });
+
+  it('keeps pending array changes when set() is called with an equal value on a map of arrays (gh-17006)', async function() {
+    const Test = db.model('Test', new Schema({
+      scores: { type: Map, of: [Number] }
+    }));
+
+    const doc = await Test.create({ scores: { p: [1, 2] } });
+    const arr = doc.scores.get('p');
+    arr.push(3);
+    doc.scores.set('p', arr);
+    doc.scores.get('p').push(4);
+    await doc.save();
+    let raw = await Test.collection.findOne({ _id: doc._id });
+    assert.deepStrictEqual(raw.scores.p, [1, 2, 3, 4]);
+
+    const doc2 = await Test.create({ scores: { p: [1, 2] } });
+    doc2.scores.set('p', [7]);
+    doc2.scores.set('p', [7]);
+    doc2.scores.get('p').push(3);
+    await doc2.save();
+    raw = await Test.collection.findOne({ _id: doc2._id });
+    assert.deepStrictEqual(raw.scores.p, [7, 3]);
   });
 
   it('saves the replaced document array when set() is followed by push() on a map of document arrays', async function() {

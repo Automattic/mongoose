@@ -2101,6 +2101,76 @@ describe('Map', function() {
     assert.deepStrictEqual(fromDb.nested, { other: 2, counts: { a: 1 }, tags: { b: ['x'] } });
   });
 
+  it('copies a map that is set on a different document', async function() {
+    const schema = new Schema({
+      settings: { type: Map, of: String },
+      members: { type: Map, of: new Schema({ role: String }, { _id: false }) }
+    });
+    const Test = db.model('Test', schema);
+
+    const source = await Test.create({ settings: { theme: 'light' }, members: { a: { role: 'user' } } });
+    const doc = await Test.create({});
+    doc.settings = source.settings;
+    doc.members = source.members;
+    await doc.save();
+
+    doc.settings.set('theme', 'dark');
+    doc.members.get('a').role = 'admin';
+    assert.deepStrictEqual(source.modifiedPaths(), []);
+    await doc.save();
+
+    const fromDb = await Test.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.settings, { theme: 'dark' });
+    assert.deepStrictEqual(fromDb.members, { a: { role: 'admin' } });
+    assert.strictEqual(source.settings.get('theme'), 'light');
+    assert.strictEqual(source.members.get('a').role, 'user');
+  });
+
+  it('copies a map that is set on a different path of the same document', async function() {
+    const schema = new Schema({
+      draft: { type: Map, of: String },
+      published: { type: Map, of: String }
+    });
+    const Test = db.model('Test', schema);
+
+    const doc = await Test.create({ draft: { title: 'v1' } });
+    const draft = doc.draft;
+    doc.draft = draft;
+    assert.strictEqual(doc.draft, draft);
+
+    doc.published = doc.draft;
+    await doc.save();
+
+    doc.published.set('title', 'v2');
+    await doc.save();
+
+    const fromDb = await Test.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.draft, { title: 'v1' });
+    assert.deepStrictEqual(fromDb.published, { title: 'v2' });
+    assert.strictEqual(doc.draft.get('title'), 'v1');
+  });
+
+  it('tracks changes to maps in subdocs after reordering a document array', async function() {
+    const childSchema = new Schema({ name: String, counts: { type: Map, of: Number } }, { _id: false });
+    const Test = db.model('Test', new Schema({ children: [childSchema] }));
+
+    const doc = await Test.create({
+      children: [{ name: 'a', counts: { x: 1 } }, { name: 'b', counts: { x: 2 } }]
+    });
+    doc.children = [doc.children[1], doc.children[0]];
+    await doc.save();
+
+    doc.children[0].counts.set('x', 20);
+    assert.ok(doc.modifiedPaths().includes('children.0.counts.x'));
+    await doc.save();
+
+    const fromDb = await Test.findById(doc._id).lean();
+    assert.deepStrictEqual(fromDb.children, [
+      { name: 'b', counts: { x: 20 } },
+      { name: 'a', counts: { x: 1 } }
+    ]);
+  });
+
   it('casts objects with a null prototype', async function() {
     const schema = new Schema({
       tags: { type: Map, of: [String] }

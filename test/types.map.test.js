@@ -190,6 +190,20 @@ describe('Map', function() {
     assert.strictEqual(doc.votes.has(userId), false);
   });
 
+  it('returns false when deleting a missing map key', function() {
+    const Test = db.model('Test', new mongoose.Schema({
+      votes: { type: Map, of: Number }
+    }));
+    const userId = new mongoose.Types.ObjectId();
+    const doc = Test.hydrate({ votes: { [userId.toString()]: 1 } });
+
+    assert.strictEqual(doc.votes.delete('missing'), false);
+    assert.strictEqual(doc.isModified(), false);
+    assert.strictEqual(doc.votes.delete(userId), true);
+    assert.strictEqual(doc.votes.delete(userId), false);
+    assert.strictEqual(doc.votes.size, 0);
+  });
+
   it('query casting', async function() {
     const TestSchema = new mongoose.Schema({
       v: {

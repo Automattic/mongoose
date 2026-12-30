@@ -2867,6 +2867,62 @@ describe('model: updateOne: ', function() {
     assert.strictEqual(doc.label, 'baz');
   });
 
+  it('runs discriminator validators if conditions select the key', async function() {
+    const Test = db.model('Test', new Schema({ title: String }, { discriminatorKey: 'kind' }));
+    Test.discriminator('Test1', new Schema({ count: { type: Number, max: 5 }, tags: [String] }), 'test1');
+
+    const { _id } = await Test.create({ kind: 'test1', count: 1 });
+    const options = { runValidators: true };
+
+    const err = await Test.updateOne({ _id, kind: 'test1' }, { count: 10 }, options).then(() => null, err => err);
+    assert.equal(err?.errors['count'].kind, 'max');
+
+    await Test.updateOne({ _id, kind: 'test1' }, { $push: { tags: 'foo' } }, options);
+    const doc = await Test.collection.findOne({ _id });
+    assert.strictEqual(doc.count, 1);
+    assert.deepStrictEqual(doc.tags, ['foo']);
+  });
+
+  it('keeps using base schema validators for paths in both base and discriminator schema', async function() {
+    const Test = db.model('Test', new Schema({
+      count: { type: Number, default: 10 }
+    }, { discriminatorKey: 'kind' }));
+    Test.discriminator('Test1', new Schema({
+      count: { type: Number, max: 5 },
+      label: { type: String, enum: ['foo'] }
+    }), 'test1');
+
+    const options = { runValidators: true, upsert: true };
+
+    // `count` gets the default from the base schema
+    await Test.updateOne({ kind: 'test1' }, { label: 'foo' }, options);
+    const doc = await Test.collection.findOne({ kind: 'test1' });
+    assert.strictEqual(doc.count, 10);
+
+    const err = await Test.updateOne({ kind: 'test1' }, { label: 'bar' }, options).then(() => null, err => err);
+    assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['label']);
+  });
+
+  it('runs validators of the new discriminator with overwriteDiscriminatorKey', async function() {
+    const Test = db.model('Test', new Schema({ title: String }, { discriminatorKey: 'kind' }));
+    const Test1 = Test.discriminator('Test1', new Schema({ tags: [String] }), 'test1');
+    Test.discriminator('Test2', new Schema({ label: { type: String, enum: ['foo'] } }), 'test2');
+
+    const { _id } = await Test1.create({});
+    const options = { runValidators: true, overwriteDiscriminatorKey: true, strict: false };
+
+    for (const Model of [Test, Test1]) {
+      const err = await Model.updateOne({ _id }, { kind: 'test2', label: 'bar' }, options).then(() => null, err => err);
+      assert.equal(err?.errors['label'].kind, 'enum');
+    }
+
+    // `tags` is only in the schema of the old discriminator
+    await Test1.updateOne({ _id }, { kind: 'test2', $push: { tags: 'foo' } }, options);
+    const doc = await Test.collection.findOne({ _id });
+    assert.strictEqual(doc.kind, 'test2');
+    assert.deepStrictEqual(doc.tags, ['foo']);
+  });
+
   it('immutable createdAt (gh-7917)', async function() {
     const start = new Date().valueOf();
     const schema = Schema({

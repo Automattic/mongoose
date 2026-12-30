@@ -9130,6 +9130,35 @@ describe('Model', function() {
       const ret = Test.castObject(obj, { ignoreCastErrors: true });
       assert.deepStrictEqual(ret, { nested: { num: 2 }, docArr: [{ num: 4 }] });
     });
+
+    it('ignores an invalid document whether or not the value is already an array', function() {
+      const Test = db.model('Test', mongoose.Schema({
+        count: Number,
+        items: [{ price: Number }]
+      }));
+
+      const item = { price: 'invalid' };
+      const options = { ignoreCastErrors: true };
+      const expected = { count: 2, items: [] };
+      assert.deepStrictEqual(Test.castObject({ count: '2', items: [item] }, options), expected);
+      assert.deepStrictEqual(Test.castObject({ count: '2', items: item }, options), expected);
+    });
+
+    it('collects cast errors under the wrapped array index alongside other paths', function() {
+      const Test = db.model('Test', mongoose.Schema({
+        items: [{ price: Number }],
+        count: Number
+      }));
+
+      const obj = { items: { price: 'invalid' }, count: 'invalid' };
+      assert.throws(() => Test.castObject(obj), err => {
+        assert.ok(err instanceof mongoose.Error.ValidationError);
+        assert.equal(err.errors['items.0.price'].name, 'CastError');
+        assert.equal(err.errors['count'].name, 'CastError');
+        return true;
+      });
+    });
+
     it('handles discriminators (gh-15075)', async function() {
       // Create the base shape schema
       const shapeSchema = new mongoose.Schema({ name: String }, {

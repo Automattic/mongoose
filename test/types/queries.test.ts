@@ -1398,3 +1398,10 @@ async function nestedProjectionOnArraysAndSubdocs() {
 function queryIsPathSelectedInclusive() {
   expect(Test.find().select('name').isPathSelectedInclusive('name')).type.toBe<boolean>();
 }
+
+function queryDeprecatedGeoMethods() {
+  const area = { center: [50, 50], radius: 10 };
+  expect(Test.find().where('loc').within().center(area).orFail).type.not.toBe<never>();
+  expect(Test.find().where('loc').within().centerSphere(area).orFail).type.not.toBe<never>();
+  expect(Test.find().where('loc').nearSphere({ center: [10, 10] }).orFail).type.not.toBe<never>();
+}

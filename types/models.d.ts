@@ -746,6 +746,9 @@ declare module 'mongoose' {
      */
     namespace(): string;
 
+    /** Returns a string representation of this model, like `'Model { User }'`. */
+    inspect(): string;
+
     /** Populates document references. */
     populate(
       docs: Array<any>,

@@ -8339,6 +8339,29 @@ describe('document', function() {
       assert.deepStrictEqual(fromDb.meta, { views: 2, tags: ['a', 'b', 'c'] });
     });
 
+    it('saves changes once when overwriting a nested path with immutable properties after `save()` (gh-16977)', async function() {
+      const schema = new Schema({
+        meta: { source: { count: Number, tags: { type: [String], immutable: true } } }
+      });
+      const Model = db.model('Test1', schema);
+      const doc = await Model.create({ meta: { source: { count: 1, tags: ['a'] } } });
+
+      doc.meta.source.tags.push('b');
+      doc.meta = { source: { count: 2, tags: ['a', 'b'] } };
+      await doc.save();
+      doc.meta = { source: { count: 2, tags: ['a', 'b'] } };
+      await doc.save();
+      let fromDb = await Model.findById(doc._id).lean();
+      assert.deepStrictEqual(fromDb.meta, { source: { count: 2, tags: ['a', 'b'] } });
+
+      doc.meta.source.count = 3;
+      doc.meta = { source: { count: 2, tags: ['a', 'b'] } };
+      doc.meta.source = { count: 3, tags: ['a', 'b'] };
+      await doc.save();
+      fromDb = await Model.findById(doc._id).lean();
+      assert.deepStrictEqual(fromDb.meta, { source: { count: 3, tags: ['a', 'b'] } });
+    });
+
     it('checks immutable properties when overwriting a nested path with strict mode `throw` (gh-16977)', async function() {
       const schema = new Schema({
         meta: { createdBy: { type: String, immutable: true }, views: Number }

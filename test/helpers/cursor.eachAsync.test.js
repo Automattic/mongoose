@@ -261,4 +261,132 @@ describe('eachAsync()', function() {
     await assert.rejects(eachAsync(createNext(), () => { throw new Error('Oops'); }, { signal }), /Oops/);
     assert.strictEqual(getEventListeners(signal, 'abort').length, 0);
   });
+
+  it('resolves without fetching if `signal` is already aborted', async function() {
+    const ac = new AbortController();
+    ac.abort();
+    let numNextCalls = 0;
+
+    const res = await eachAsync(() => ++numNextCalls, () => {}, { signal: ac.signal });
+
+    assert.strictEqual(res, null);
+    assert.strictEqual(numNextCalls, 0);
+  });
+
+  it('validates batchSize and parallel', async function() {
+    const next = cb => cb(null, null);
+    await assert.rejects(eachAsync(next, () => {}, { batchSize: '2' }), /batchSize must be a number/);
+    await assert.rejects(eachAsync(next, () => {}, { batchSize: 1.5 }), /batchSize must be an integer/);
+    await assert.rejects(eachAsync(next, () => {}, { batchSize: 0 }), /batchSize must be at least 1/);
+    await assert.rejects(eachAsync(next, () => {}, { batchSize: 0, signal: AbortSignal.abort() }), /batchSize must be at least 1/);
+    await assert.rejects(eachAsync(next, () => {}, { parallel: -1 }), /parallel must be a positive number/);
+    await assert.rejects(eachAsync(next, () => {}, { parallel: 'abc' }), /parallel must be a positive number/);
+  });
+
+  it('rejects with the error from `next()`', async function() {
+    let numFnCalls = 0;
+    const next = cb => setImmediate(() => cb(new Error('fetch failed')));
+
+    await assert.rejects(eachAsync(next, () => ++numFnCalls, {}), /fetch failed/);
+    assert.strictEqual(numFnCalls, 0);
+  });
+
+  it('treats MongoCursorExhaustedError as the end of the cursor', async function() {
+    let numNextCalls = 0;
+    const docs = [];
+    function next(cb) {
+      setImmediate(() => {
+        if (++numNextCalls === 1) {
+          return cb(null, { num: 1 });
+        }
+        const err = new Error('Cursor is exhausted');
+        err.name = 'MongoCursorExhaustedError';
+        cb(err);
+      });
+    }
+
+    await eachAsync(next, doc => docs.push(doc.num), {});
+    assert.deepStrictEqual(docs, [1]);
+  });
+
+  it('stops fetching after `fn` throws with parallel', async function() {
+    let numNextCalls = 0;
+    let numFnCalls = 0;
+    // First doc arrives immediately, later fetches are slower than `fn` rejecting
+    const next = cb => setTimeout(() => cb(null, { num: ++numNextCalls }), numNextCalls === 0 ? 0 : 20);
+
+    // Synchronous throw: the second worker's fetch runs after the error is set
+    await assert.rejects(eachAsync(next, () => { ++numFnCalls; throw new Error('sync'); }, { parallel: 2 }), /sync/);
+    assert.strictEqual(numNextCalls, 1);
+    assert.strictEqual(numFnCalls, 1);
+
+    // Async rejection: the second worker's `next()` is in flight when the error is set
+    numNextCalls = 0;
+    numFnCalls = 0;
+    const fn = () => {
+      ++numFnCalls;
+      return new Promise((resolve, reject) => setTimeout(() => reject(new Error('async')), 5));
+    };
+    await assert.rejects(eachAsync(next, fn, { parallel: 2 }), /async/);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.strictEqual(numNextCalls, 2);
+    assert.strictEqual(numFnCalls, 1);
+  });
+
+  it('rejects with a default error if `fn` rejects without an error', async function() {
+    const next = cb => setImmediate(() => cb(null, { num: 1 }));
+
+    await assert.rejects(
+      eachAsync(next, () => Promise.reject(), {}),
+      /`eachAsync\(\)` promise rejected without error/
+    );
+  });
+
+  it('resolves with continueOnError and batchSize if there are no errors', async function() {
+    let numNextCalls = 0;
+    const batches = [];
+    const next = cb => setImmediate(() => cb(null, ++numNextCalls > 3 ? null : { num: numNextCalls }));
+
+    const res = await eachAsync(next, async docs => { batches.push(docs.map(doc => doc.num)); }, { batchSize: 2, continueOnError: true });
+
+    assert.strictEqual(res, undefined);
+    assert.deepStrictEqual(batches, [[1, 2], [3]]);
+  });
+
+  it('stops all workers on a fetch error with continueOnError and parallel', async function() {
+    let numNextCalls = 0;
+    let numFnCalls = 0;
+    const next = cb => setImmediate(() => ++numNextCalls === 1 ? cb(new Error('fetch failed')) : cb(null, { num: numNextCalls }));
+
+    const err = await eachAsync(next, () => ++numFnCalls, { continueOnError: true, parallel: 2 }).then(() => null, err => err);
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    assert.equal(err.name, 'EachAsyncMultiError');
+    assert.deepStrictEqual(err.errors.map(e => e.message), ['fetch failed']);
+    assert.strictEqual(numNextCalls, 1);
+    assert.strictEqual(numFnCalls, 0);
+  });
+
+  it('does not call `fn` with a document fetched after abort', async function() {
+    const ac = new AbortController();
+    let numFnCalls = 0;
+    function next(cb) {
+      setImmediate(() => {
+        ac.abort();
+        setImmediate(() => cb(null, { num: 1 }));
+      });
+    }
+
+    await eachAsync(next, () => ++numFnCalls, { signal: ac.signal });
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    assert.strictEqual(numFnCalls, 0);
+  });
+
+  it('rejects if `fn` returns a thenable whose `then()` throws', async function() {
+    const next = cb => setImmediate(() => cb(null, { num: 1 }));
+    const fn = () => ({ then() { throw new Error('bad then'); } });
+
+    await assert.rejects(eachAsync(next, fn, {}), /bad then/);
+  });
 });

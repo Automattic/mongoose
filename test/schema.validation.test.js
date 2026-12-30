@@ -684,6 +684,18 @@ describe('schema', function() {
         assert.equal(called, true);
       });
 
+      it('reports ValidatorError if validator returns a thenable whose `then()` throws', async function() {
+        const Animal = new Schema({
+          ferret: { type: Boolean, validate: () => ({ then() { throw new Error('bad then'); } }) }
+        });
+
+        await assert.rejects(Animal.path('ferret').doValidate(true), err => {
+          assert.ok(err instanceof ValidatorError);
+          assert.equal(err.reason.message, 'bad then');
+          return true;
+        });
+      });
+
       it('doValidateSync should ignore async function and script waiting for promises (gh-4885)', function(done) {
         let asyncCalled = false;
         let normalCalled = false;

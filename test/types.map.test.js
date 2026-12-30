@@ -1050,6 +1050,10 @@ describe('Map', function() {
   });
 
   it('casts and tracks changes made with `getOrInsert()` and `getOrInsertComputed()`', async function() {
+    if (typeof Map.prototype.getOrInsert !== 'function') {
+      return this.skip();
+    }
+
     const schema = new Schema({ scores: { type: Map, of: Number } });
     const Test = db.model('Test', schema);
 
@@ -1066,6 +1070,10 @@ describe('Map', function() {
   });
 
   it('does not overwrite existing keys with `getOrInsert()` and `getOrInsertComputed()`', function() {
+    if (typeof Map.prototype.getOrInsert !== 'function') {
+      return this.skip();
+    }
+
     const schema = new Schema({ scores: { type: Map, of: Number } });
     const Test = db.model('Test', schema);
 
@@ -1076,6 +1084,22 @@ describe('Map', function() {
     assert.strictEqual(doc.scores.getOrInsertComputed('a', () => { called = true; return 5; }), 1);
     assert.strictEqual(called, false);
     assert.deepStrictEqual(doc.modifiedPaths(), []);
+  });
+
+  it('uses native behavior for `getOrInsert()` and `getOrInsertComputed()`', function() {
+    const schema = new Schema({ scores: { type: Map, of: Number } });
+    const Test = db.model('Test', schema);
+    const doc = new Test({ scores: { a: 1 } });
+
+    for (const method of ['getOrInsert', 'getOrInsertComputed']) {
+      assert.strictEqual(typeof doc.scores[method], typeof Map.prototype[method]);
+    }
+
+    if (typeof Map.prototype.getOrInsertComputed !== 'function') {
+      return;
+    }
+    assert.throws(() => doc.scores.getOrInsertComputed('b', 'not a function'), TypeError);
+    assert.strictEqual(doc.scores.has('b'), false);
   });
 
   it('supports `null` in map of subdocuments (gh-9628)', async function() {

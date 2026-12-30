@@ -9,6 +9,7 @@ const start = require('./common');
 const assert = require('assert');
 const mongodb = require('mongodb');
 const mongoose = require('./common').mongoose;
+const sinon = require('sinon');
 
 const MongooseArray = mongoose.Types.Array;
 const Schema = mongoose.Schema;
@@ -988,6 +989,79 @@ describe('types array', function() {
       doc = await Painting.findById(doc);
       assert.equal(doc.colors.length, 1);
       assert.equal(doc.colors[0], 'blue');
+    });
+
+    it('works again after saving arrays in subdocuments and after bulkSave() (gh-17008)', async function() {
+      const Test = db.model('Test', new Schema({
+        arr: [Number],
+        sub: new Schema({ arr: [Number] }),
+        docs: [new Schema({ arr: [Number] })]
+      }));
+      const arr = [1, 2, 3, 4, 5];
+
+      const saveFunctions = {
+        save: doc => doc.save(),
+        bulkSave: doc => Test.bulkSave([doc])
+      };
+      for (const [name, save] of Object.entries(saveFunctions)) {
+        const { _id } = await Test.create({ arr, sub: { arr }, docs: [{ arr }] });
+        const doc = await Test.findById(_id);
+        const arrays = [doc.arr, doc.sub.arr, doc.docs[0].arr];
+
+        assert.deepStrictEqual(arrays.map(arr => arr.$pop()), [5, 5, 5], name);
+        await save(doc);
+        assert.deepStrictEqual(arrays.map(arr => arr.$pop()), [4, 4, 4], name);
+        await save(doc);
+        assert.deepStrictEqual(arrays.map(arr => arr.$shift()), [1, 1, 1], name);
+        await save(doc);
+        assert.deepStrictEqual(arrays.map(arr => arr.$shift()), [2, 2, 2], name);
+        await save(doc);
+
+        const raw = await Test.collection.findOne({ _id });
+        for (const saved of [raw.arr, raw.sub.arr, raw.docs[0].arr]) {
+          assert.deepStrictEqual(saved, [3], name);
+        }
+      }
+    });
+
+    it('saves both changes when used with $shift() before saving (gh-17008)', async function() {
+      const Test = db.model('Test', new Schema({ arr: [Number] }));
+
+      for (const methods of [['$pop', '$shift'], ['$shift', '$pop']]) {
+        const { _id } = await Test.create({ arr: [1, 2, 3, 4, 5] });
+        const doc = await Test.findById(_id);
+        for (const method of methods) {
+          doc.arr[method]();
+          // Calling the same method again before saving has no effect
+          assert.strictEqual(doc.arr[method](), undefined);
+        }
+        assert.deepStrictEqual(doc.arr.toObject(), [2, 3, 4]);
+        await doc.save();
+
+        const raw = await Test.collection.findOne({ _id });
+        assert.deepStrictEqual(raw.arr, [2, 3, 4]);
+      }
+    });
+
+    it('has no effect if called again after save() fails (gh-17008)', async function() {
+      const Test = db.model('Test', new Schema({ arr: [Number] }));
+      const { _id } = await Test.create({ arr: [1, 2, 3] });
+      const doc = await Test.findById(_id);
+      doc.arr.$pop();
+
+      const stub = sinon.stub(Test.collection, 'updateOne').rejects(new Error('test error'));
+      try {
+        await assert.rejects(doc.save(), /test error/);
+      } finally {
+        stub.restore();
+      }
+
+      assert.strictEqual(doc.arr.$pop(), undefined);
+      await doc.save();
+      assert.deepStrictEqual(doc.arr.toObject(), [1, 2]);
+
+      const raw = await Test.collection.findOne({ _id });
+      assert.deepStrictEqual(raw.arr, [1, 2]);
     });
   });
 

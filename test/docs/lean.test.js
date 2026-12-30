@@ -242,12 +242,18 @@ describe('Lean Tutorial', function() {
     // acquit:ignore:end
 
     // JSON.stringify() throws a TypeError for BigInt values by default.
-    // Convert the field to a string to preserve its exact value in JSON.
-    const json = JSON.stringify({ ...person, age: person.age.toString() });
+    // Use a replacer to convert all BigInts to strings without losing precision.
+    const replacer = (key, value) => typeof value === 'bigint' ? value.toString() : value;
+    const json = JSON.stringify(person, replacer);
     JSON.parse(json).age; // '37'
     // acquit:ignore:start
     assert.strictEqual(JSON.parse(json).age, '37');
     assert.strictEqual(person.age, 37n);
+    const nested = { counts: [0n, 9007199254740993n], active: true };
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(nested, replacer)), {
+      counts: ['0', '9007199254740993'],
+      active: true
+    });
     // acquit:ignore:end
   });
 });

@@ -980,6 +980,24 @@ describe('connections:', function() {
 
       await db.close();
     });
+
+    it('heartbeat refreshes connections created by calling useDb() on a child db', async function() {
+      const db = await mongoose.createConnection(start.uri).asPromise();
+      const db2 = db.useDb(start.databases[1]);
+      const db3 = db2.useDb('mongoose_test_3');
+
+      db3._lastHeartbeatAt = 1;
+      assert.equal(db3.readyState, STATES.disconnected);
+      const sessionPromise = db3.startSession();
+
+      db.client.emit('serverHeartbeatSucceeded');
+
+      assert.equal(db3.readyState, STATES.connected);
+      const session = await sessionPromise;
+      await session.endSession();
+
+      await db.close();
+    });
   });
 
   describe('shouldAuthenticate()', function() {

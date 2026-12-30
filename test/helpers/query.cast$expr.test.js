@@ -31,6 +31,20 @@ describe('castexpr', function() {
     assert.deepStrictEqual(res, { $gt: [{ $last: '$nums' }, 42] });
   });
 
+  it('casts comparisons with $dayOfWeek to numbers', function() {
+    const testSchema = new Schema({ date: Date });
+
+    let res = cast$expr({ $eq: [{ $dayOfWeek: '$date' }, '2'] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $dayOfWeek: '$date' }, 2] });
+
+    res = cast$expr({ $eq: [{ $dayOfWeek: '$date' }, { $literal: '2' }] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $dayOfWeek: '$date' }, { $literal: 2 }] });
+
+    assert.throws(() => {
+      cast$expr({ $eq: [{ $dayOfWeek: '$date' }, 'not a number'] }, testSchema);
+    }, /Cast to Number failed/);
+  });
+
   it('casts $ne like the other comparison operators', function() {
     const testSchema = new Schema({ date: Date, spent: Number, owner: Schema.Types.ObjectId });
 

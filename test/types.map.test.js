@@ -1316,6 +1316,28 @@ describe('Map', function() {
     assert.deepStrictEqual(doc.$getChanges(), { $set: { 'prices.us': 10 } });
   });
 
+  it('passes the raw prior value to setters in set() (gh-16858)', function() {
+    const priorValues = [];
+    const Test = db.model('Test', new Schema({
+      m: {
+        type: Map,
+        of: {
+          type: String,
+          get: v => v && v.toUpperCase(),
+          set: (v, prior) => {
+            priorValues.push(prior);
+            return v;
+          }
+        }
+      }
+    }));
+
+    const doc = Test.hydrate({ _id: new mongoose.Types.ObjectId(), m: { x: 'abc' } });
+    doc.m.set('x', 'def');
+
+    assert.deepStrictEqual(priorValues, ['abc']);
+  });
+
   it('saves the replaced array when set() is followed by push(), pull() or addToSet() on a map of arrays (gh-16539)', async function() {
     const Test = db.model('Test', new Schema({
       arrays: { type: Map, of: [Number] }

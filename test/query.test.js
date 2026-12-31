@@ -3154,6 +3154,166 @@ describe('Query', function() {
     delete db.base.options.maxTimeMS;
   });
 
+  describe('circular references (gh-10378)', function() {
+    it('reports a reference back to the filter itself', function() {
+      const Model = db.model('Test', productSchema);
+      const filter = {};
+      filter.tags = filter;
+
+      assert.throws(() => Model.find(filter), /circular reference.*"tags"/i);
+    });
+
+    it('reports the path that closes a cycle in a filter', function() {
+      const Model = db.model('Test', productSchema);
+      const tags = { children: [{}] };
+      tags.children[0].parent = tags;
+
+      assert.throws(() => Model.find({ tags }), {
+        name: 'MongooseError',
+        message: /circular reference.*tags\.children\.0\.parent/i
+      });
+    });
+
+    it('includes the logical operator and clause index when merging a filter', function() {
+      const Model = db.model('Test', productSchema);
+      const tags = {};
+      tags.parent = tags;
+
+      for (const op of ['$or', '$and']) {
+        assert.throws(() => Model.find({ [op]: [{ tags: 1 }, { tags }] }), {
+          name: 'MongooseError',
+          message: 'Circular reference detected at path "' + op + '.1.tags.parent"'
+        });
+      }
+    });
+
+    it('keeps the root filter when merging into an existing path', function() {
+      const Model = db.model('Test', productSchema);
+      const filter = { tags: {} };
+      filter.tags.parent = filter;
+
+      assert.throws(() => Model.find({ tags: {} }).merge(filter), /circular reference.*"tags\.parent"/i);
+    });
+
+    it('detects cycles in logical conditions added without cloning', async function() {
+      const Model = db.model('Test', productSchema);
+      const filter = {};
+      filter.$or = [filter];
+
+      for (const op of ['or', 'and', 'nor']) {
+        await assert.rejects(Model.find()[op]([filter]).exec(), {
+          name: 'MongooseError',
+          message: 'Circular reference detected at path "$' + op + '.0.$or.0"'
+        });
+      }
+      const query = Model.find();
+      query.setQuery(filter);
+      await assert.rejects(query.exec(), { name: 'MongooseError', message: /"\$or\.0"/ });
+    });
+
+    it('checks logical conditions when sanitizing or requiring a filter', async function() {
+      const Model = db.model('Test', productSchema);
+      const filter = {};
+      filter.$and = [filter];
+      const error = { name: 'MongooseError', message: /"\$or\.0\.\$and\.0"/ };
+
+      await assert.rejects(Model.find().or([filter]).setOptions({ sanitizeFilter: true }).exec(), error);
+      const query = Model.updateOne({}, { $set: { tags: 1 } }, { requireFilter: true });
+      await assert.rejects(query.or([filter]).exec(), error);
+    });
+
+    it('reports a circular array in an update', async function() {
+      const Model = db.model('Test', productSchema);
+      const tags = [];
+      tags.push(tags);
+
+      await assert.rejects(Model.updateOne({}, { $set: { tags } }).exec(), {
+        name: 'MongooseError',
+        message: /circular reference.*\$set\.tags\.0/i
+      });
+    });
+
+    it('includes the full path when merging updates or replacing a document', function() {
+      const Model = db.model('Test', productSchema);
+      const tags = {};
+      tags.parent = tags;
+      const query = Model.updateOne({}, { $set: { strings: [] } });
+
+      assert.throws(() => query.updateOne({}, { $set: { tags } }), /circular reference.*"\$set\.tags\.parent"/i);
+      assert.throws(() => Model.findOneAndReplace({}, { tags }), /circular reference.*"tags\.parent"/i);
+    });
+
+    it('detects a circular $pull filter when cloneUpdate is disabled', async function() {
+      const Model = db.model('Test', productSchema);
+      const filter = {};
+      filter.$or = [filter];
+
+      const query = Model.updateOne({}, { $pull: { comments: filter } }, { cloneUpdate: false });
+      await assert.rejects(query.exec(), {
+        name: 'MongooseError',
+        message: /"\$pull\.comments\.\$or\.0"/
+      });
+    });
+
+    it('reports a reference back to an uncloned update', async function() {
+      const Model = db.model('Test', productSchema);
+      const update = { $set: {} };
+      update.$set.extra = update;
+
+      const query = Model.updateOne({}, update, { cloneUpdate: false, strict: false });
+      await assert.rejects(query.exec(), { name: 'MongooseError', message: /"\$set\.extra"/ });
+    });
+
+    it('allows sibling paths to refer to the same object', function() {
+      const Model = db.model('Test', productSchema);
+      const shared = { name: 'test' };
+      const tags = { first: shared, second: shared };
+
+      assert.deepStrictEqual(Model.find({ tags }).getFilter(), { tags });
+      assert.deepStrictEqual(Model.updateOne({}, { $set: { tags } }).getUpdate(), { $set: { tags } });
+    });
+
+    it('clones nested filter data while leaving documents and subdocuments intact', function() {
+      const Model = db.model('Test', productSchema);
+      const doc = new Model({ comments: [{ text: 'ok' }] });
+      const tags = Object.create(null);
+      tags.hasOwnProperty = { child: [doc, doc.comments[0]] };
+
+      const copy = Model.find({ tags }).getFilter().tags;
+      assert.notStrictEqual(copy.hasOwnProperty, tags.hasOwnProperty);
+      assert.notStrictEqual(copy.hasOwnProperty.child, tags.hasOwnProperty.child);
+      assert.strictEqual(copy.hasOwnProperty.child[0], doc);
+      assert.strictEqual(copy.hasOwnProperty.child[1], doc.comments[0]);
+    });
+
+    it('forgets completed branches but retains ancestors in deeply nested filters and updates', function() {
+      const Model = db.model('Test', productSchema);
+      for (const depth of [20, 150]) {
+        const tags = {};
+        let node = tags;
+        for (let i = 0; i < depth; ++i) {
+          node.child = {};
+          node = node.child;
+        }
+        const shared = { name: 'test' };
+        node.first = [{ shared }];
+        node.second = shared;
+
+        assert.deepStrictEqual(Model.find({ tags }).getFilter(), { tags });
+        assert.deepStrictEqual(Model.updateOne({}, { $set: { tags } }).getUpdate(), { $set: { tags } });
+
+        node.back = tags;
+        const path = 'tags.' + 'child.'.repeat(depth) + 'back';
+        assert.throws(() => Model.find({ tags }), {
+          message: 'Circular reference detected at path "' + path + '"'
+        });
+        assert.throws(() => Model.updateOne({}, { $set: { tags } }).getUpdate(), {
+          message: 'Circular reference detected at path "$set.' + path + '"'
+        });
+      }
+    });
+  });
+
   describe('merge()', function() {
     it('copies populate() (gh-1790)', async function() {
       const Car = db.model('Car', {

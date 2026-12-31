@@ -432,4 +432,16 @@ describe('cast: ', function() {
     assert.deepEqual(cast(schema, { x: { $someConditional: 'true' } }),
       { x: { $someConditional: true } });
   });
+
+  it('casts map keys inside subdocuments and document arrays', function() {
+    const child = new Schema({
+      m: { type: Map, of: Number },
+      subdocs: { type: Map, of: new Schema({ v: Number }) }
+    });
+    const schema = new Schema({ child: child, docs: [child] });
+
+    assert.deepStrictEqual(cast(schema, { 'child.m.k': '1' }), { 'child.m.k': 1 });
+    assert.deepStrictEqual(cast(schema, { 'docs.m.k': { $in: ['1'] } }), { 'docs.m.k': { $in: [1] } });
+    assert.deepStrictEqual(cast(schema, { 'docs.subdocs.k.v': '1' }), { 'docs.subdocs.k.v': 1 });
+  });
 });

@@ -3272,6 +3272,33 @@ describe('Query', function() {
       assert.deepStrictEqual(Model.find({ tags }).getFilter(), { tags });
       assert.deepStrictEqual(Model.updateOne({}, { $set: { tags } }).getUpdate(), { $set: { tags } });
     });
+
+    it('forgets completed branches but retains ancestors in deeply nested filters and updates', function() {
+      const Model = db.model('Test', productSchema);
+      for (const depth of [20, 150]) {
+        const tags = {};
+        let node = tags;
+        for (let i = 0; i < depth; ++i) {
+          node.child = {};
+          node = node.child;
+        }
+        const shared = { name: 'test' };
+        node.first = [{ shared }];
+        node.second = shared;
+
+        assert.deepStrictEqual(Model.find({ tags }).getFilter(), { tags });
+        assert.deepStrictEqual(Model.updateOne({}, { $set: { tags } }).getUpdate(), { $set: { tags } });
+
+        node.back = tags;
+        const path = 'tags.' + 'child.'.repeat(depth) + 'back';
+        assert.throws(() => Model.find({ tags }), {
+          message: 'Circular reference detected at path "' + path + '"'
+        });
+        assert.throws(() => Model.updateOne({}, { $set: { tags } }).getUpdate(), {
+          message: 'Circular reference detected at path "$set.' + path + '"'
+        });
+      }
+    });
   });
 
   describe('merge()', function() {

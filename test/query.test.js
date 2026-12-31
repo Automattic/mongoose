@@ -3273,6 +3273,19 @@ describe('Query', function() {
       assert.deepStrictEqual(Model.updateOne({}, { $set: { tags } }).getUpdate(), { $set: { tags } });
     });
 
+    it('clones nested filter data while leaving documents and subdocuments intact', function() {
+      const Model = db.model('Test', productSchema);
+      const doc = new Model({ comments: [{ text: 'ok' }] });
+      const tags = Object.create(null);
+      tags.hasOwnProperty = { child: [doc, doc.comments[0]] };
+
+      const copy = Model.find({ tags }).getFilter().tags;
+      assert.notStrictEqual(copy.hasOwnProperty, tags.hasOwnProperty);
+      assert.notStrictEqual(copy.hasOwnProperty.child, tags.hasOwnProperty.child);
+      assert.strictEqual(copy.hasOwnProperty.child[0], doc);
+      assert.strictEqual(copy.hasOwnProperty.child[1], doc.comments[0]);
+    });
+
     it('forgets completed branches but retains ancestors in deeply nested filters and updates', function() {
       const Model = db.model('Test', productSchema);
       for (const depth of [20, 150]) {

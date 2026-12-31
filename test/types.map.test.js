@@ -166,6 +166,28 @@ describe('Map', function() {
     assert.strictEqual(queryPerson.fact.get('killer'), undefined);
   });
 
+  it('set() tracks a change the value type\'s getter would hide (gh-16858)', function() {
+    const Inventory = db.model('gh16858', new mongoose.Schema({
+      prices: { type: Map, of: { type: Number, get: cents => cents / 100 } }
+    }));
+
+    // the stored 1000 reads back as 10 through the getter, so setting 10 used
+    // to look like no change at all
+    const doc = Inventory.hydrate({ _id: new mongoose.Types.ObjectId(), prices: { us: 1000 } });
+    doc.prices.set('us', 10);
+    assert.strictEqual(doc.prices.get('us', { getters: false }), 10);
+    assert.deepStrictEqual(doc.$getChanges(), { $set: { 'prices.us': 10 } });
+
+    const other = Inventory.hydrate({ _id: new mongoose.Types.ObjectId(), prices: { us: 1000 } });
+    other.prices.set('us', 11);
+    assert.deepStrictEqual(other.$getChanges(), { $set: { 'prices.us': 11 } });
+
+    // setting the same raw value is still not a change
+    const unchanged = Inventory.hydrate({ _id: new mongoose.Types.ObjectId(), prices: { us: 1000 } });
+    unchanged.prices.set('us', 1000);
+    assert.deepStrictEqual(unchanged.$getChanges(), {});
+  });
+
   it('supports ObjectId keys in has()', function() {
     const Test = db.model('Test', new mongoose.Schema({
       votes: {

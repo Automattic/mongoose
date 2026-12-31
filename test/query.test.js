@@ -4031,6 +4031,19 @@ describe('Query', function() {
     assert.strictEqual(doc.user.id, user._id.toString());
   });
 
+  it('applies a lean transform to subdocuments in nested arrays', async function() {
+    const Test = db.model('Test', new Schema({ grid: [[[{ value: Number }]]] }));
+    const { _id } = await Test.create({ grid: [[[{ value: 1 }], [{ value: 2 }]]] });
+    const transform = doc => {
+      delete doc._id;
+    };
+
+    const [fromFind] = await Test.find({ _id }).lean({ transform });
+    assert.deepStrictEqual(fromFind.grid, [[[{ value: 1 }], [{ value: 2 }]]]);
+    const fromFindOne = await Test.findOne({ _id }).lean({ transform });
+    assert.deepStrictEqual(fromFindOne.grid, [[[{ value: 1 }], [{ value: 2 }]]]);
+  });
+
   it('applies a lean transform exactly once to each deeply nested subdocument', async function() {
     const leafSchema = Schema({ name: String });
     const Test = db.model('Test', Schema({

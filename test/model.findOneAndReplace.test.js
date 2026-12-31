@@ -452,6 +452,26 @@ describe('model: findOneAndReplace:', function() {
     assert.ok(!Object.keys(opts).includes('timestamps'));
   });
 
+  for (const op of ['findOneAndReplace', 'replaceOne']) {
+    it(`${op}() on a query sets the version key of the replacement`, async function() {
+      const replace = async(schemaOptions, replacement) => {
+        db.deleteModel(/.*/);
+        const Test = db.model('Test', new Schema({ name: String, meta: { version: Number } }, schemaOptions));
+        const stub = sinon.stub(Test.collection, op).callsFake(() => Promise.resolve(null));
+        await Test.find()[op]({ name: 'Test' }, replacement);
+        return stub.getCalls()[0].args[1];
+      };
+
+      assert.deepStrictEqual(await replace({}, { name: 'a' }), { name: 'a', __v: 0 });
+      assert.deepStrictEqual(await replace({}, { name: 'a', __v: 3 }), { name: 'a', __v: 3 });
+      assert.deepStrictEqual(
+        await replace({ versionKey: 'meta.version' }, { name: 'a' }),
+        { name: 'a', meta: { version: 0 } }
+      );
+      assert.deepStrictEqual(await replace({ versionKey: false }, { name: 'a' }), { name: 'a' });
+    });
+  }
+
   it('supports the `includeResultMetadata` option (gh-13539)', async function() {
     const testSchema = new mongoose.Schema({
       name: String

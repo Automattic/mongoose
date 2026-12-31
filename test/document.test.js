@@ -9221,6 +9221,33 @@ describe('document', function() {
       then(doc => assert.equal(doc.item.name, 'Default Name'));
   });
 
+  it('clears cast errors underneath a nested path when overwriting it', async function() {
+    const childSchema = new Schema({ nested: { num: Number, str: String } }, { _id: false });
+    const Test = db.model('Test', new Schema({
+      nested: { num: Number, str: String },
+      child: childSchema
+    }));
+
+    const doc = new Test({ nested: { num: 1 }, child: { nested: { num: 1 } } });
+    doc.nested.num = 'invalid';
+    doc.child.nested.num = 'invalid';
+    doc.nested = { str: 'test' };
+    doc.child.nested = { str: 'test' };
+    await doc.validate();
+    assert.deepStrictEqual(doc.toObject().nested, { str: 'test' });
+
+    doc.nested.num = 'invalid';
+    doc.child.nested.num = 'invalid';
+    doc.nested = undefined;
+    doc.child.nested = undefined;
+    await doc.validate();
+
+    // Errors from the new value are kept
+    doc.nested = { num: 'invalid', str: 'test' };
+    const err = await doc.validate().then(() => null, err => err);
+    assert.deepStrictEqual(Object.keys(err.errors), ['nested.num']);
+  });
+
   it('clears cast errors when setting an array subpath (gh-9080)', function() {
     const userSchema = new Schema({ tags: [Schema.ObjectId] });
     const User = db.model('User', userSchema);

@@ -124,6 +124,23 @@ describe('BigInt', function() {
       assert.strictEqual(doc.myBigInt, 9223372036854775807n);
     });
 
+    it('casts longs to numbers on Number paths with useBigInt64', async function() {
+      const TestNumber = db.model('TestNumber', new Schema({
+        num: Number,
+        nums: [Number],
+        map: { type: Map, of: Number }
+      }));
+      await TestNumber.deleteMany({});
+      await TestNumber.collection.insertOne({ num: 1n, nums: [2n, 3n], map: { key: 4n } });
+
+      const doc = await TestNumber.findOne({ num: 1n }).setOptions({ useBigInt64: true });
+      assert.ok(doc);
+      assert.strictEqual(doc.num, 1);
+      assert.deepStrictEqual(doc.toObject().nums, [2, 3]);
+      assert.strictEqual(doc.map.get('key'), 4);
+      await doc.validate();
+    });
+
     it('can query with comparison operators', async function() {
       await Test.create([
         { myBigInt: 1n },

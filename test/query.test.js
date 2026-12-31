@@ -3154,6 +3154,47 @@ describe('Query', function() {
     delete db.base.options.maxTimeMS;
   });
 
+  describe('circular references (gh-10378)', function() {
+    it('reports a reference back to the filter itself', function() {
+      const Model = db.model('Test', productSchema);
+      const filter = {};
+      filter.tags = filter;
+
+      assert.throws(() => Model.find(filter), /circular reference.*"tags"/i);
+    });
+
+    it('reports the path that closes a cycle in a filter', function() {
+      const Model = db.model('Test', productSchema);
+      const tags = { children: [{}] };
+      tags.children[0].parent = tags;
+
+      assert.throws(() => Model.find({ tags }), {
+        name: 'MongooseError',
+        message: /circular reference.*tags\.children\.0\.parent/i
+      });
+    });
+
+    it('reports a circular array in an update', async function() {
+      const Model = db.model('Test', productSchema);
+      const tags = [];
+      tags.push(tags);
+
+      await assert.rejects(Model.updateOne({}, { $set: { tags } }).exec(), {
+        name: 'MongooseError',
+        message: /circular reference.*\$set\.tags\.0/i
+      });
+    });
+
+    it('allows sibling paths to refer to the same object', function() {
+      const Model = db.model('Test', productSchema);
+      const shared = { name: 'test' };
+      const tags = { first: shared, second: shared };
+
+      assert.deepStrictEqual(Model.find({ tags }).getFilter(), { tags });
+      assert.deepStrictEqual(Model.updateOne({}, { $set: { tags } }).getUpdate(), { $set: { tags } });
+    });
+  });
+
   describe('merge()', function() {
     it('copies populate() (gh-1790)', async function() {
       const Car = db.model('Car', {

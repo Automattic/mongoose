@@ -166,6 +166,43 @@ describe('Map', function() {
     assert.strictEqual(queryPerson.fact.get('killer'), undefined);
   });
 
+  it('delete() reports whether the key was there, like a native Map (gh-16860)', function() {
+    const Test = db.model('gh16860', new mongoose.Schema({
+      votes: {
+        type: Map,
+        of: Number
+      }
+    }));
+
+    const doc = Test.hydrate({ votes: { a: 1 } });
+
+    assert.strictEqual(doc.votes.delete('missing'), false);
+    assert.strictEqual(doc.votes.delete('a'), true);
+    assert.strictEqual(doc.votes.delete('a'), false);
+    assert.strictEqual(doc.votes.has('a'), false);
+
+    // deleting a key that was never there is not a change
+    const clean = Test.hydrate({ votes: { a: 1 } });
+    assert.strictEqual(clean.votes.delete('missing'), false);
+    assert.deepStrictEqual(clean.modifiedPaths(), []);
+  });
+
+  it('delete() reports whether an ObjectId key was there (gh-16860)', function() {
+    const Test = db.model('gh16860-oid', new mongoose.Schema({
+      votes: {
+        type: Map,
+        of: Number
+      }
+    }));
+
+    const userId = new mongoose.Types.ObjectId();
+    const doc = Test.hydrate({ votes: { [userId.toString()]: 1 } });
+
+    assert.strictEqual(doc.votes.delete(new mongoose.Types.ObjectId()), false);
+    assert.strictEqual(doc.votes.delete(userId), true);
+    assert.strictEqual(doc.votes.delete(userId), false);
+  });
+
   it('supports ObjectId keys in has()', function() {
     const Test = db.model('Test', new mongoose.Schema({
       votes: {

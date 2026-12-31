@@ -15203,6 +15203,33 @@ describe('document', function() {
     });
   });
 
+  it('schemaFieldsOnly does not add a $* key to maps', function() {
+    const childSchema = new Schema({ name: String, scores: { type: Map, of: Number } }, { _id: false });
+    const Test = db.model('Test', new Schema({
+      ages: { type: Map, of: Number },
+      children: { type: Map, of: childSchema },
+      nested: { tags: { type: Map, of: [String] } },
+      child: childSchema
+    }));
+    const data = {
+      ages: { a: 1 },
+      children: { b: { name: 'b', scores: { math: 2 } } },
+      nested: { tags: { c: ['foo'] } },
+      child: { name: 'd', scores: { math: 3 } }
+    };
+    const doc = new Test({ ...data, notInSchema: 1 }, null, { strict: false });
+
+    const { _id, ...json } = doc.toJSON({ schemaFieldsOnly: true });
+    assert.deepStrictEqual(json, data);
+    assert.deepStrictEqual(doc.toObject({ schemaFieldsOnly: true, flattenMaps: true }), { _id, ...data });
+
+    const obj = doc.toObject({ schemaFieldsOnly: true });
+    assert.deepStrictEqual(obj.ages, new Map([['a', 1]]));
+    assert.deepStrictEqual(obj.nested.tags.get('c'), ['foo']);
+    assert.ok(!Object.hasOwn(obj.ages, '$*'));
+    assert.ok(!Object.hasOwn(obj.nested.tags, '$*'));
+  });
+
   it('handles undoReset() on deep recursive subdocuments (gh-15255)', async function() {
     const RecursiveSchema = new mongoose.Schema({});
 

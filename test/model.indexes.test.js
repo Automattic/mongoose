@@ -436,6 +436,24 @@ describe('model', function() {
     });
   });
 
+  it('sets correct weights for text index on child schema', async function() {
+    const childSchema = new Schema({ title: String, body: String });
+    childSchema.index({ title: 'text', body: 'text' }, { weights: { title: 10, body: 2 } });
+    const schema = new Schema({ title: String, post: childSchema }, { autoIndex: false });
+    const Model = db.model('Test', schema);
+
+    await Model.syncIndexes();
+    const indexes = await Model.listIndexes();
+
+    assert.equal(indexes.length, 2);
+    assert.deepEqual(indexes[1].weights, { 'post.title': 10, 'post.body': 2 });
+
+    // Should not rebuild the index if nothing changed
+    assert.deepEqual(await Model.syncIndexes(), []);
+    // Should not modify the child schema's own index
+    assert.deepEqual(childSchema.indexes()[0][1].weights, { title: 10, body: 2 });
+  });
+
   it('sets correct partialFilterExpression for document array (gh-9091)', async function() {
     const childSchema = new Schema({ name: String });
     childSchema.index({ name: 1 }, { partialFilterExpression: { name: { $exists: true } } });

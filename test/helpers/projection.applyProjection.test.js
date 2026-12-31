@@ -39,6 +39,63 @@ describe('applyProjection', function() {
     assert.deepEqual(applyProjection(obj, { _id: 1, 'nested.num3': 0 }), { _id: 12, str: 'test', nested: { str2: 'test2' } });
   });
 
+  it('keeps fields selected by projection operators like $elemMatch and $slice', function() {
+    const obj = {
+      _id: 12,
+      name: 'test',
+      arr: [{ x: 1, y: 2 }],
+      nested: { arr: [{ x: 1, y: 2 }] }
+    };
+
+    assert.deepEqual(
+      applyProjection(obj, { arr: { $elemMatch: { x: 1 } } }),
+      { _id: 12, arr: [{ x: 1, y: 2 }] }
+    );
+    assert.deepEqual(
+      applyProjection(obj, { name: 1, arr: { $slice: 1 } }),
+      { _id: 12, name: 'test', arr: [{ x: 1, y: 2 }] }
+    );
+    assert.deepEqual(
+      applyProjection(obj, { 'nested.arr': { $elemMatch: { x: 1 } } }),
+      { _id: 12, nested: { arr: [{ x: 1, y: 2 }] } }
+    );
+    assert.deepEqual(
+      applyProjection(obj, { nested: { arr: { $elemMatch: { x: 1 } } } }),
+      { _id: 12, nested: { arr: [{ x: 1, y: 2 }] } }
+    );
+  });
+
+  it('keeps fields selected by the positional projection operator', function() {
+    const obj = {
+      _id: 12,
+      name: 'test',
+      arr: [{ x: 1, y: 2 }],
+      nested: { arr: [{ x: 1, y: 2 }] }
+    };
+
+    assert.deepEqual(
+      applyProjection(obj, { 'arr.$': 1 }),
+      { _id: 12, arr: [{ x: 1, y: 2 }] }
+    );
+    assert.deepEqual(
+      applyProjection(obj, { 'nested.arr.$': 1 }),
+      { _id: 12, nested: { arr: [{ x: 1, y: 2 }] } }
+    );
+  });
+
+  it('handles nested projection objects under dotted paths', function() {
+    const obj = { _id: 12, name: 'test', x: { nested: { a: 1, b: 2 } } };
+
+    assert.deepEqual(
+      applyProjection(obj, { 'x.nested': { a: 1 } }),
+      { _id: 12, x: { nested: { a: 1 } } }
+    );
+    assert.deepEqual(
+      applyProjection(obj, { 'x.nested': { a: 0 } }),
+      { _id: 12, name: 'test', x: { nested: { b: 2 } } }
+    );
+  });
+
   it('handles projections underneath arrays (gh-14680)', function() {
     const obj = {
       _id: 12,

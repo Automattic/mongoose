@@ -1340,6 +1340,28 @@ describe('model: updateOne:', function() {
       assert.equal(doc.foo, undefined);
     });
 
+    it('does not $rename to an immutable path', async function() {
+      const schema = new Schema({ foo: String, bar: { type: String, immutable: true }, baz: String });
+      const Model = db.model('Test', schema);
+      const { _id } = await Model.create({ foo: 'foo', bar: 'bar' });
+
+      await Model.updateOne({ _id }, { $rename: { foo: 'bar' }, $set: { baz: 'baz' } });
+      let doc = await Model.findById(_id).lean();
+      assert.strictEqual(doc.foo, 'foo');
+      assert.strictEqual(doc.bar, 'bar');
+      assert.strictEqual(doc.baz, 'baz');
+
+      await assert.rejects(
+        Model.updateOne({ _id }, { $rename: { foo: 'bar' } }, { strict: 'throw' }),
+        /Field bar is immutable/
+      );
+
+      await Model.updateOne({ _id }, { $rename: { foo: 'bar' } }, { overwriteImmutable: true });
+      doc = await Model.findById(_id).lean();
+      assert.strictEqual(doc.foo, undefined);
+      assert.strictEqual(doc.bar, 'foo');
+    });
+
     it('throws CastError if $rename fails to cast to string (gh-1845)', async function() {
       const schema = new Schema({ foo: Date, bar: Date });
       const Model = db.model('Test', schema);

@@ -1,4 +1,4 @@
-import { Schema, model, Model, Types } from 'mongoose';
+import { Schema, model, Model, Types, mongo } from 'mongoose';
 import { expect } from 'tstyche';
 
 const schema = new Schema({ name: { type: 'String' } });
@@ -22,6 +22,9 @@ Test.find().cursor().
   then(() => console.log('Done!'));
 
 Test.find().cursor().next().then((doc) => expect(doc).type.toBe<ITest | null>());
+
+Test.find().cursor().getDriverCursor().then((driverCursor) => expect(driverCursor).type.toBe<mongo.FindCursor>());
+expect(Test.aggregate([]).cursor()).type.not.toHaveProperty('getDriverCursor');
 
 async function gh14374() {
   // `Parent` represents the object as it is stored in MongoDB

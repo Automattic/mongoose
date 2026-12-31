@@ -189,6 +189,26 @@ describe('castexpr', function() {
     assert.throws(() => cast$expr({ $gt: [{ $atan2: ['$y', 'foo'] }, 0] }, testSchema), /Cast to Number failed/);
   });
 
+  it('casts $literal arguments of number operators', function() {
+    const testSchema = new Schema({ x: Number });
+
+    let res = cast$expr({ $gt: [{ $multiply: ['$x', { $literal: '2' }] }, 5] }, testSchema);
+    assert.deepStrictEqual(res, { $gt: [{ $multiply: ['$x', { $literal: 2 }] }, 5] });
+
+    res = cast$expr({ $eq: [{ $sum: { $literal: 5 } }, '$x'] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $sum: { $literal: 5 } }, '$x'] });
+
+    res = cast$expr({ $eq: ['$x', { $abs: { $literal: -5 } }] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: ['$x', { $abs: { $literal: -5 } }] });
+
+    res = cast$expr({ $eq: [{ $round: ['$x', { $literal: 0 }] }, 5] }, testSchema);
+    assert.deepStrictEqual(res, { $eq: [{ $round: ['$x', { $literal: 0 }] }, 5] });
+
+    for (const expr of [{ $multiply: ['$x', { $literal: 'foo' }] }, { $abs: { $literal: 'foo' } }]) {
+      assert.throws(() => cast$expr({ $gt: [expr, 0] }, testSchema), /Cast to Number failed/);
+    }
+  });
+
   it('supports $round without an array', function() {
     const testSchema = new Schema({ value: Number });
 

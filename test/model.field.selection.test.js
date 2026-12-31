@@ -358,6 +358,64 @@ describe('model field selection', function() {
       const updated = await B.findById(doc._id).lean();
       assert.deepEqual(updated.numbers, [1, 2, 3, 4]);
     });
+
+    describe('changing elements', function() {
+      let Test;
+      let _id;
+
+      beforeEach(async function() {
+        Test = db.model('Test', new Schema({
+          comments: [{ text: String, tags: [String] }],
+          nested: { numbers: [Number] },
+          users: [{ type: Schema.Types.ObjectId, ref: 'User' }]
+        }));
+        const User = db.model('User', new Schema({ name: String }));
+        const users = await User.create([{ name: 'a' }, { name: 'b' }]);
+        ({ _id } = await Test.create({
+          comments: ['first', 'second', 'third'].map(text => ({ text, tags: ['a', 'b'] })),
+          nested: { numbers: [1, 2, 3] },
+          users
+        }));
+      });
+
+      async function assertDivergent(projection, change) {
+        const before = await Test.findById(_id).lean();
+        const doc = await Test.findById(_id).select(projection);
+        await change(doc);
+        await assert.rejects(doc.save(), DivergentArrayError);
+        assert.deepEqual(await Test.findById(_id).lean(), before);
+      }
+
+      it('throws if the slice does not start at the first element', async function() {
+        for (const $slice of [-1, [1, 1], [-2, 1], ['$comments', -1], ['$comments', 1, 1]]) {
+          await assertDivergent({ comments: { $slice } }, doc => { doc.comments[0].text = 'changed'; });
+          await assertDivergent({ comments: { $slice } }, doc => { doc.comments[0].tags.push('c'); });
+        }
+        await assertDivergent({ 'nested.numbers': { $slice: -1 } }, doc => { doc.nested.numbers.set(0, 4); });
+        await assertDivergent({ 'comments.tags': { $slice: -1 } }, doc => { doc.comments[0].tags.set(0, 'c'); });
+      });
+
+      it('saves if the slice starts at the first element', async function() {
+        for (const $slice of [2, [0, 2], ['$comments', 2], ['$comments', 0, 2]]) {
+          const doc = await Test.findById(_id).select({ comments: { $slice } });
+          doc.comments[1].text = JSON.stringify($slice);
+          await doc.save();
+          const { comments } = await Test.findById(_id).lean();
+          assert.deepEqual(comments.map(({ text }) => text), ['first', JSON.stringify($slice), 'third']);
+        }
+      });
+
+      it('throws if elements that were not loaded would be removed', async function() {
+        await assertDivergent({ 'nested.numbers': { $slice: 1 } }, doc => { doc.nested.numbers.splice(0, 1); });
+        await assertDivergent({ 'comments.tags': { $slice: 1 } }, doc => { doc.comments[0].tags.splice(0, 1); });
+        await assertDivergent({ 'comments.tags': { $slice: 1 } }, doc => { doc.comments.splice(0, 1); });
+        await assertDivergent({ comments: { $slice: 1 } }, doc => { doc.markModified('comments'); });
+        await assertDivergent({ users: { $slice: 1 } }, async doc => {
+          await doc.populate('users');
+          doc.users.splice(0, 1);
+        });
+      });
+    });
   });
 
   it('selecting an array of docs applies defaults properly (gh-1108)', async function() {

@@ -2314,4 +2314,62 @@ describe('Map', function() {
       return { Company, company };
     }
   });
+
+  describe('clears cast errors', function() {
+    let Test;
+
+    beforeEach(function() {
+      Test = db.model('Test', new Schema({
+        nums: { type: Map, of: Number },
+        docs: { type: Map, of: new Schema({ num: Number }, { _id: false }) },
+        child: new Schema({ nums: { type: Map, of: Number } }, { _id: false })
+      }));
+    });
+
+    it('when setting a key to a valid value', async function() {
+      const doc = new Test({ nums: { a: 1 }, child: { nums: { a: 1 } } });
+      doc.nums.set('a', 'invalid');
+      doc.child.nums.set('a', 'invalid');
+      await assert.rejects(doc.validate(), /nums\.a: Cast to Number failed/);
+
+      doc.nums.set('a', 'invalid');
+      doc.child.nums.set('a', 'invalid');
+      doc.nums.set('a', 2);
+      doc.child.nums.set('a', 2);
+      await doc.validate();
+      assert.strictEqual(doc.nums.get('a'), 2);
+      assert.strictEqual(doc.child.nums.get('a'), 2);
+    });
+
+    it('when deleting a key', async function() {
+      const doc = new Test({ nums: { a: 'invalid', b: 1 } });
+      doc.nums.delete('a');
+      await doc.validate();
+      assert.deepStrictEqual([...doc.nums.keys()], ['b']);
+    });
+
+    it('when clearing or replacing the map', async function() {
+      const doc = new Test({ nums: { a: 'invalid' } });
+      doc.nums.clear();
+      await doc.validate();
+
+      doc.nums.set('a', 'invalid');
+      doc.nums = { b: 1 };
+      await doc.validate();
+    });
+
+    it('when replacing a subdocument', async function() {
+      const doc = new Test({ docs: { a: { num: 'invalid' } } });
+      doc.docs.set('a', { num: 1 });
+      await doc.validate();
+      assert.strictEqual(doc.docs.get('a').num, 1);
+    });
+
+    it('but keeps errors of other keys', async function() {
+      const doc = new Test({ nums: { a: 'invalid', ab: 'invalid' } });
+      doc.nums.set('a', 1);
+      const err = await doc.validate().then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['nums.ab']);
+    });
+  });
 });

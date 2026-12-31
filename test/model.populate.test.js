@@ -13108,4 +13108,59 @@ describe('model: populate:', function() {
       });
     });
   });
+
+  describe('saving a document array with refs that populate() did not find', function() {
+    let Order;
+    let active;
+    let inactive;
+    let deletedId;
+    let _id;
+
+    beforeEach(async function() {
+      const User = db.model('User', Schema({ active: Boolean }));
+      Order = db.model('Order', Schema({
+        items: [{ quantity: Number, user: { type: ObjectId, ref: 'User' }, nested: { user: { type: ObjectId, ref: 'User' } } }]
+      }));
+      [active, inactive] = await User.create([{ active: true }, { active: false }]);
+      deletedId = new mongoose.Types.ObjectId();
+      ({ _id } = await Order.create({
+        items: [
+          { quantity: 1, user: active },
+          { quantity: 2, user: inactive, nested: { user: inactive } },
+          { quantity: 3, user: deletedId }
+        ]
+      }));
+    });
+
+    function findOrder() {
+      return Order.findById(_id).populate([
+        { path: 'items.user', match: { active: true } },
+        { path: 'items.nested.user', match: { active: true } }
+      ]);
+    }
+
+    it('keeps the ids', async function() {
+      const order = await findOrder();
+      assert.strictEqual(order.items[1].user, null);
+      order.items.splice(0, 1);
+      await order.save();
+      assert.strictEqual(order.items[0].user, null);
+
+      const { items } = await Order.findById(_id).lean();
+      assert.deepEqual(items.map(item => item.user), [inactive._id, deletedId]);
+      assert.deepEqual(items[0].nested.user, inactive._id);
+    });
+
+    it('still allows removing the ids', async function() {
+      const order = await findOrder();
+      order.items[1].user = null;
+      order.items[1].nested.user = undefined;
+      order.items.sort((a, b) => b.quantity - a.quantity);
+      await order.save();
+
+      const { items } = await Order.findById(_id).lean();
+      assert.deepEqual(items.map(item => item.user), [deletedId, null, active._id]);
+      assert.strictEqual(items[1].nested?.user, undefined);
+    });
+  });
 });

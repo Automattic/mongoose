@@ -1811,6 +1811,95 @@ describe('types array', function() {
     });
   });
 
+  describe('changing the order of nested arrays', function() {
+    let Test;
+
+    beforeEach(function() {
+      Test = db.model('Test', new Schema({ nums: [[Number]], docs: [[{ name: String }]] }));
+    });
+
+    it('updates the paths of nested arrays', function() {
+      const operations = {
+        shift: arr => arr.shift(),
+        $shift: arr => arr.$shift(),
+        unshift: arr => arr.unshift([0]),
+        splice: arr => arr.splice(0, 1),
+        sort: arr => arr.sort((a, b) => b[0] - a[0]),
+        reverse: arr => arr.reverse(),
+        push: arr => arr.push([4]),
+        $position: arr => arr.push({ $each: [[0]], $position: 0 }),
+        addToSet: arr => arr.addToSet([4]),
+        set: arr => arr.set(1, [4])
+      };
+      for (const [name, operation] of Object.entries(operations)) {
+        const doc = new Test({ nums: [[1], [2], [3]] });
+        operation(doc.nums);
+        assert.deepStrictEqual(
+          [...doc.nums].map(arr => arr.$path()),
+          [...doc.nums].map((arr, i) => `nums.${i}`),
+          name
+        );
+      }
+    });
+
+    it('saves later changes to the correct index', async function() {
+      const { _id } = await Test.create({
+        nums: [[1], [2], [3]],
+        docs: [[{ name: 'a' }], [{ name: 'b' }], [{ name: 'c' }]]
+      });
+
+      const doc = await Test.findById(_id);
+      doc.nums.shift();
+      doc.docs.splice(0, 1);
+      await doc.save();
+
+      doc.nums[0].push(20);
+      doc.docs[0][0].name = 'changed';
+      assert.deepStrictEqual(doc.modifiedPaths().filter(path => path.startsWith('nums')), ['nums', 'nums.0']);
+      await doc.save();
+
+      const { nums, docs } = await Test.findById(_id).lean();
+      assert.deepStrictEqual(nums, [[2, 20], [3]]);
+      assert.deepStrictEqual(docs.map(arr => arr[0].name), ['changed', 'c']);
+    });
+
+    it('does not save changes to nested arrays twice', async function() {
+      const operations = {
+        shift: arr => arr.shift(),
+        $shift: arr => arr.$shift(),
+        pop: arr => arr.pop(),
+        splice: arr => arr.splice(2, 1),
+        $position: arr => arr.push({ $each: [[0]], $position: 0 })
+      };
+      for (const [name, operation] of Object.entries(operations)) {
+        const { _id } = await Test.create({ nums: [[1], [2], [3]] });
+        const doc = await Test.findById(_id);
+
+        const nestedArray = doc.nums[1];
+        nestedArray.push(20);
+        operation(doc.nums);
+        await doc.save();
+        nestedArray.push(21);
+        await doc.save();
+
+        const { nums } = await Test.findById(_id).lean();
+        assert.deepStrictEqual(nums, doc.toObject().nums, name);
+      }
+    });
+
+    it('overwrites a nested array that was replaced and then changed', async function() {
+      const { _id } = await Test.create({ nums: [[1], [2]] });
+
+      const doc = await Test.findById(_id);
+      doc.nums[0] = [10];
+      doc.nums[0].push(11);
+      await doc.save();
+
+      const { nums } = await Test.findById(_id).lean();
+      assert.deepStrictEqual(nums, [[10, 11], [2]]);
+    });
+  });
+
   describe('paths with similar names', function() {
     it('should be saved', async function() {
       const D = db.model('Test', new Schema({

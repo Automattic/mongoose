@@ -1778,6 +1778,62 @@ describe('types array', function() {
     });
   });
 
+  describe('deeply nested arrays', function() {
+    it('saves changes to arrays nested three or more levels deep', async function() {
+      const Test = db.model('Test', new Schema({
+        coordinates: [[[Number]]],
+        cube: [[[{ value: Number }]]],
+        docs: [{ matrix: [[[[Number]]]] }]
+      }));
+      const { _id } = await Test.create({
+        coordinates: [[[1], [2]], [[3], [4]]],
+        cube: [[[{ value: 1 }], [{ value: 2 }]]],
+        docs: [{ matrix: [[[[1], [2]]]] }]
+      });
+
+      let doc = await Test.findById(_id);
+      doc.coordinates[0][1].push(20);
+      doc.coordinates[1][0][0] = 30;
+      doc.cube[0][1][0].value = 20;
+      doc.docs[0].matrix[0][0][1].push(20);
+      assert.deepStrictEqual(doc.$__delta()[1].$set, {
+        'coordinates.1.0.0': 30,
+        'cube.0.1.0.value': 20
+      });
+      await doc.save();
+
+      doc = await Test.findById(_id);
+      const { coordinates, cube, docs } = doc.toObject();
+      assert.deepStrictEqual(coordinates, [[[1], [2, 20]], [[30], [4]]]);
+      assert.deepStrictEqual(cube[0].map(arr => arr[0].value), [1, 20]);
+      assert.deepStrictEqual(docs[0].matrix, [[[[1], [2, 20]]]]);
+    });
+
+    it('saves changes to nested arrays in maps', async function() {
+      const Test = db.model('Test', new Schema({
+        pushed: { type: Map, of: [[Number]] },
+        assigned: { type: Map, of: [[Number]] },
+        docs: { type: Map, of: [[{ value: Number }]] }
+      }));
+      const { _id } = await Test.create({
+        pushed: { a: [[1], [2]] },
+        assigned: { a: [[1], [2]] },
+        docs: { a: [[{ value: 1 }], [{ value: 2 }]] }
+      });
+
+      let doc = await Test.findById(_id);
+      doc.pushed.get('a')[1].push(20);
+      doc.assigned.get('a')[1][0] = 20;
+      doc.docs.get('a')[1][0].value = 20;
+      await doc.save();
+
+      doc = await Test.findById(_id);
+      assert.deepStrictEqual(doc.toObject().pushed.get('a'), [[1], [2, 20]]);
+      assert.deepStrictEqual(doc.toObject().assigned.get('a'), [[1], [20]]);
+      assert.deepStrictEqual(doc.docs.get('a').map(arr => arr[0].value), [1, 20]);
+    });
+  });
+
   describe('setting a doc array', function() {
     it('should adjust path positions', async function() {
       const D = db.model('Test', new Schema({

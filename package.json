@@ -54,7 +54,7 @@
     "mkdirp": "^3.0.1",
     "mocha": "12.0.3",
     "moment": "2.31.0",
-    "mongodb-client-encryption": "^7.2.0",
+    "mongodb-client-encryption": "^8.0.0",
     "mongodb-memory-server": "12.1.0",
     "mongodb-runner": "^6.0.0",
     "ncp": "^2.0.0",

@@ -5,6 +5,8 @@ import {
   Query,
   Types,
   HydratedDocument,
+  HydratedDocumentFromSchema,
+  InferSchemaType,
   HydratedArraySubdocument,
   HydratedSingleSubdocument,
   DefaultSchemaOptions,
@@ -380,8 +382,16 @@ function gh13738() {
 async function gh12959() {
   const subdocSchema = new Schema({ foo: { type: 'string', required: true } });
 
+  const withoutId = new Schema({ foo: { type: String, required: true } }, { _id: false });
+  const explicit = new Schema({ _id: { type: String, required: true } }, { _id: false });
   const schema = new Schema({
-    subdocArray: { type: [subdocSchema], required: true }
+    subdocArray: { type: [subdocSchema], required: true },
+    disabled: { type: [withoutId], required: true },
+    restored: { type: [withoutId], _id: true },
+    overridden: { type: [{ type: subdocSchema, _id: false }], _id: true },
+    explicit: [explicit],
+    removed: { type: [explicit], _id: false },
+    inline: [{ foo: String, _id: false }]
   });
 
   const Model = model('test', schema);
@@ -389,7 +399,51 @@ async function gh12959() {
   const doc = await Model.findById('id').orFail();
   expect(doc._id).type.toBe<Types.ObjectId>();
   expect(doc.__v).type.toBe<number>();
+  expect(doc.subdocArray[0]._id).type.toBe<Types.ObjectId>();
   expect(doc.subdocArray[0]).type.not.toHaveProperty('__v');
+  expect<InferSchemaType<typeof schema>['disabled'][number]>().type.not.toHaveProperty('_id');
+  expect<HydratedDocumentFromSchema<typeof schema>['disabled'][number]>().type.not.toHaveProperty('_id');
+  expect(doc.disabled[0]).type.not.toHaveProperty('_id');
+  expect(doc.disabled[0].foo).type.toBe<string>();
+  expect(doc.restored[0]._id).type.toBe<Types.ObjectId>();
+  expect(doc.overridden[0]).type.not.toHaveProperty('_id');
+  expect(doc.explicit[0]._id).type.toBe<string>();
+  expect(doc.removed[0]).type.not.toHaveProperty('_id');
+  expect(doc.inline[0]).type.not.toHaveProperty('_id');
+
+  expect(doc.toObject().__v).type.toBe<number>();
+  expect(doc.toObject().disabled[0]).type.not.toHaveProperty('_id');
+  expect(doc.disabled[0].toObject()).type.not.toHaveProperty('__v');
+  expect(doc.disabled[0].toJSON()).type.not.toHaveProperty('_id');
+  expect(doc.disabled[0].toObject({ flattenObjectIds: true })).type.not.toHaveProperty('_id');
+  expect(doc.disabled[0].$clone().foo).type.toBe<string>();
+  await Model.insertOne({ disabled: [{ foo: 'ok' }] });
+  const lean = await Model.findById('id').lean().orFail();
+  expect(lean.disabled[0]).type.not.toHaveProperty('_id');
+  expect(lean.disabled[0].foo).type.toBe<string>();
+}
+
+async function gh12959SchemaCreate() {
+  const child = Schema.create({ foo: { type: String, required: true } });
+  const typed = new Schema<{ foo: 'red' | 'blue' }>({ foo: String });
+  const schema = Schema.create({
+    ordinary: [child],
+    disabled: [Schema.create({ foo: String }, { _id: false })],
+    overridden: [{ type: child, _id: false }],
+    inline: [{ type: { foo: { type: String, required: true }, _id: false } }],
+    typed: [typed]
+  });
+  const doc = await model('gh12959Create', schema).findOne().orFail();
+  expect(doc.ordinary[0]._id).type.toBe<Types.ObjectId>();
+  expect(doc.ordinary[0].id).type.toBe<string>();
+  expect(doc.ordinary[0]).type.not.toHaveProperty('__v');
+  expect(doc.disabled[0]).type.not.toHaveProperty('_id');
+  expect(doc.disabled[0]).type.not.toHaveProperty('__v');
+  expect(doc.typed[0].foo).type.toBe<'red' | 'blue'>();
+  expect(doc.inline[0].foo).type.toBe<string>();
+  expect(doc.inline[0]).type.not.toHaveProperty('_id');
+  expect(doc.toObject().overridden[0]).type.not.toHaveProperty('_id');
+  expect(doc.toObject().overridden[0].foo).type.toBe<string>();
 }
 
 async function gh14876() {

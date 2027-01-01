@@ -48,9 +48,9 @@ declare module 'mongoose' {
   // Only for nested paths: top-level results are intersected with `_id`, which `Record<string, never>` would make `never`.
   type EmptyIfNoKeys<T> = [keyof T] extends [never] ? Record<string, never> : T;
   // Swaps the raw paths on the hydrated subdocument for the narrowed ones, which keeps document methods and any custom
-  // methods. `_id` stays because `Types.Subdocument` requires it.
+  // methods. Keep `_id` only if the original hydrated item has one.
   type ProjectedDocumentArray<Raw, Hydrated, Narrowed, Item = Omit<Hydrated, Exclude<keyof Raw, '_id'>> & Narrowed> =
-    Item extends Types.Subdocument<any, any, any> ? Types.DocumentArray<Narrowed, Item> : Types.DocumentArray<Narrowed>;
+    Item extends Omit<Types.Subdocument<any, any, any>, '_id'> ? Types.DocumentArray<Narrowed, Item> : Types.DocumentArray<Narrowed>;
   type OmitProjectedPaths<T, Keys> = IfAny<
     T,
     Omit<T, Extract<Keys, keyof T>>,
@@ -173,7 +173,7 @@ declare module 'mongoose' {
       : P extends `${infer Key}.${infer Rest}`
         ? Key extends keyof T
           ? NonNullable<T[Key]> extends (infer U)[]
-            ? NonNullable<T[Key]> extends Types.DocumentArray<infer TRawDocType>
+            ? NonNullable<T[Key]> extends Types.DocumentArray<infer TRawDocType, any>
               ? Rest extends keyof NonNullable<TRawDocType>
                 ? NonNullable<TRawDocType>[Rest]
                 : never
@@ -199,7 +199,7 @@ declare module 'mongoose' {
         ? never
         : Extract<NonNullable<T[K]>, Document> extends never
           ? NonNullable<T[K]> extends Array<infer U>
-            ? NonNullable<T[K]> extends Types.DocumentArray<infer TRawDocType>
+            ? NonNullable<T[K]> extends Types.DocumentArray<infer TRawDocType, any>
               ? SafeObjectKeys<NonNullable<TRawDocType>> extends never
                 ? never
                 : `${K}.${SafeObjectKeys<NonNullable<TRawDocType>>}`

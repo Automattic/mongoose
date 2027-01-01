@@ -1,4 +1,7 @@
 import {
+  ArrayIdOption,
+  InlineArrayItem,
+  StripId,
   IsSchemaTypeFromBuiltinClass,
   PathEnumOrString,
   OptionalPaths,
@@ -108,6 +111,13 @@ declare module 'mongoose' {
 
   type neverOrAny = ' ~neverOrAny~';
 
+  type RawArrayItem<T, Id> = Id extends false ? StripId<T> : Id extends true ? Require_id<T> : T;
+
+  type RawInlineArray<T, Options, Key extends string, Transform> = Array<RawArrayItem<
+    InferRawDocType<T extends { _id: false } ? Omit<T, '_id'> : T, { typeKey: Key }, Transform>,
+    ArrayIdOption<Options, ArrayIdOption<T>>
+  >>;
+
   /**
    * Same as inferSchemaType, except:
    *
@@ -143,28 +153,23 @@ declare module 'mongoose' {
             InferRawDocType<TSchemaDefinition, TSchemaOptions & Record<any, any>, TTransformOptions>
        : PathValueType extends ReadonlyArray<infer Item> ?
          IfEquals<Item, never> extends true ? any[]
-         : Item extends Schema<infer RawDocType, any, any, any, any, any, infer TSchemaOptions, infer DocType, any, infer TSchemaDefinition> ?
-           // If Item is a schema, infer its type.
-           Array<IsItRecordAndNotAny<RawDocType> extends true ?
-            RawDocType :
-            unknown extends TSchemaDefinition ?
-              TSchemaOptions extends { _id: false } ?
-                FlattenMaps<SubdocsToPOJOs<DocType>> :
-                Require_id<FlattenMaps<SubdocsToPOJOs<DocType>>> :
-              InferRawDocType<TSchemaDefinition, TSchemaOptions & Record<any, any>, TTransformOptions>>
+         : Item extends Schema<any> ?
+           Array<RawArrayItem<ResolveRawPathType<Item, {}, TypeKey, TTransformOptions>, ArrayIdOption<Options>>>
          : TypeKey extends keyof Item ?
-           Item[TypeKey] extends Function | String ?
+           Item[TypeKey] extends Schema<any> ?
+             Array<RawArrayItem<ResolveRawPathType<Item[TypeKey], {}, TypeKey, TTransformOptions>, ArrayIdOption<Item, ArrayIdOption<Options>>>>
+           : Item[TypeKey] extends Function | String ?
              // If Item has a type key that's a string or a callable, it must be a scalar,
              // so we can directly obtain its path type.
              ObtainRawDocumentPathType<Item, TypeKey, TTransformOptions>[]
            : // If the type key isn't callable, then this is an array of objects, in which case
              // we need to call InferRawDocType to correctly infer its type.
-             Array<InferRawDocType<Item, DefaultSchemaOptions, TTransformOptions>>
+             RawInlineArray<InlineArrayItem<Item, TypeKey>, Options, TypeKey, TTransformOptions>
          : IsSchemaTypeFromBuiltinClass<Item> extends true ? ResolveRawPathType<Item, { enum: Exclude<Options['enum'], undefined> }, TypeKey, TTransformOptions>[]
          : IsItRecordAndNotAny<Item> extends true ?
            Item extends Record<string, never> ?
              ObtainRawDocumentPathType<Item, TypeKey, TTransformOptions>[]
-           : Array<InferRawDocType<Item, DefaultSchemaOptions, TTransformOptions>>
+           : RawInlineArray<Item, Options, TypeKey, TTransformOptions>
          : ObtainRawDocumentPathType<Item, TypeKey, TTransformOptions>[]
        : PathValueType extends StringSchemaDefinition ? PathEnumOrString<Options['enum']>
        : IfEquals<PathValueType, String> extends true ? PathEnumOrString<Options['enum']>

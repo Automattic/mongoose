@@ -21,6 +21,8 @@ import {
   SchemaType,
   SchemaTypeOptions,
   StringSchemaDefinition,
+  ToObjectOptions,
+  ToObjectReturnType,
   Types,
   UnionSchemaDefinition,
   UuidSchemaDefinition
@@ -310,6 +312,43 @@ type IsSchemaTypeFromBuiltinClass<T> =
   : T extends Buffer ? true
   : false;
 
+// An explicit element option takes precedence over a path option. A child schema's
+// own _id: false only prevents auto-generation and keeps a declared _id path.
+export type ArrayIdOption<T, Fallback = unknown> = IfAny<T, Fallback,
+  T extends { _id: false } ? false : T extends { _id: true } ? true : Fallback>;
+
+export type StripId<T> = T extends unknown ? '_id' extends keyof T ? Omit<T, '_id'> : T : never;
+
+interface SubdocumentWithoutId<T> {
+  $clone(): this;
+  toObject(): T;
+  toObject<O extends ToObjectOptions>(options: O): StripId<ToObjectReturnType<T, {}, O, { versionKey: false }>>;
+  toJSON(): T;
+  toJSON<O extends ToObjectOptions>(options: O): StripId<ToObjectReturnType<T, {}, O, { versionKey: false }>>;
+}
+
+// Infer T from the raw array parameter, never from the subdocument's serialization overloads.
+export type DocumentArrayWithoutId<T, Item = T> = Types.DocumentArray<T, NoInfer<
+  SubdocumentWithoutId<T> & Omit<Types.Subdocument<never, unknown, T>, '_id'> & StripId<Item>
+>>;
+
+export type ArrayItemId<T, Id, Options> = unknown extends Id
+  ? '_id' extends keyof T ? true : ArrayIdOption<Options>
+  : Id;
+
+export type InlineArrayItem<T, Key extends string> = T extends Record<Key, infer Inner>
+  ? Key extends keyof Inner ? T : Inner extends AnyArray<any> ? T : Inner
+  : T;
+
+type SchemaArray<T, Id, Options = {}> =
+  ArrayItemId<T, Id, Options> extends false
+    ? DocumentArrayWithoutId<StripId<T>> : Types.DocumentArray<T>;
+
+type InlineArray<T, Options, Key extends string> = SchemaArray<
+  ObtainDocumentType<T extends { _id: false } ? Omit<T, '_id'> : T, any, { typeKey: Key }>,
+  ArrayIdOption<Options, ArrayIdOption<T>>
+>;
+
 /**
  * @summary Resolve path type by returning the corresponding type.
  * @param {PathValueType} PathValueType Document definition path type.
@@ -330,13 +369,13 @@ type ResolvePathType<
   : PathValueType extends AnyArray<infer Item> ?
     [Item] extends [never]
       ? any[]
-      : Item extends Schema ?
-        // If Item is a schema, infer its type.
-        Types.DocumentArray<InferSchemaType<Item>>
+      : Item extends Schema<any, any, any, any, any, any, infer S> ?
+        SchemaArray<InferSchemaType<Item>, ArrayIdOption<Options>, S>
       : Item extends Record<TypeKey, any> ?
-        Item[TypeKey] extends Schema ?
-          Types.DocumentArray<
-            [DiscriminatorEnumType<Item>] extends [never] ? InferSchemaType<Item[TypeKey]> : DiscriminatorEnumType<Item>
+        Item[TypeKey] extends Schema<any, any, any, any, any, any, infer S> ?
+          SchemaArray<
+            [DiscriminatorEnumType<Item>] extends [never] ? InferSchemaType<Item[TypeKey]> : DiscriminatorEnumType<Item>,
+            ArrayIdOption<Item, ArrayIdOption<Options>>, S
           >
         : Item[TypeKey] extends Function | String ?
           // If Item has a type key that's a string or a callable, it must be a scalar,
@@ -344,12 +383,12 @@ type ResolvePathType<
           ObtainDocumentPathType<Item, TypeKey>[]
         : // If the type key isn't callable, then this is an array of objects, in which case
           // we need to call ObtainDocumentType to correctly infer its type.
-          Types.DocumentArray<ObtainDocumentType<Item, any, { typeKey: TypeKey }>>
+          InlineArray<InlineArrayItem<Item, TypeKey>, Options, TypeKey>
       : IsSchemaTypeFromBuiltinClass<Item> extends true ? ResolvePathType<Item, { enum: Exclude<Options['enum'], undefined> }, TypeKey>[]
       : IsItRecordAndNotAny<Item> extends true ?
         Item extends Record<string, never> ?
           ObtainDocumentPathType<Item, TypeKey>[]
-        : Types.DocumentArray<ObtainDocumentType<Item, any, { typeKey: TypeKey }>>
+        : InlineArray<Item, Options, TypeKey>
       : ObtainDocumentPathType<Item, TypeKey>[]
   : PathValueType extends StringSchemaDefinition ? PathEnumOrString<Options['enum']>
   : IfEquals<PathValueType, String> extends true ? PathEnumOrString<Options['enum']>

@@ -1039,6 +1039,7 @@ async function dollarPrefixedAliases() {
   const doc = new Test({ name: 'test' });
 
   expect(doc.$init({ name: 'test' })).type.toBe<typeof doc>();
+  expect(doc.$isNew).type.toBe<boolean>();
   expect(doc.$isModified()).type.toBe<boolean>();
   expect(doc.$isModified('name')).type.toBe<boolean>();
   expect(doc.$isModified(['name'], { ignoreAtomics: true })).type.toBe<boolean>();

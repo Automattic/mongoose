@@ -12943,6 +12943,93 @@ describe('document', function() {
     }
   });
 
+  describe('$clone() finds the owner document and parent of the clone', function() {
+    // Compare documents with `assert.ok(a === b)`: if `assert.strictEqual()` fails, it prints both documents
+    // with all their internals, which can run out of memory
+    it('lets you modify subdocuments of a cloned document after validate() and save()', async function() {
+      const phoneSchema = new Schema({ number: String });
+      const User = db.model('User', new Schema({
+        primary: phoneSchema,
+        contacts: [{ name: String, phones: [phoneSchema] }]
+      }));
+      const user = await User.create({
+        primary: { number: '1' },
+        contacts: [{ name: 'a', phones: [{ number: '2' }] }, { name: 'b', phones: [] }]
+      });
+      user.primary.number = '10';
+      user.contacts[0].phones[0].number = '20';
+      await user.validate();
+
+      const clonedUser = user.$clone();
+      assert.ok(clonedUser.primary.ownerDocument() === clonedUser);
+      assert.ok(clonedUser.contacts[1].ownerDocument() === clonedUser);
+      assert.ok(clonedUser.contacts[0].phones[0].ownerDocument() === clonedUser);
+
+      clonedUser.primary.number = '11';
+      clonedUser.contacts[1].name = 'c';
+      clonedUser.contacts[0].phones[0].number = '21';
+      await clonedUser.save();
+
+      const fromDb = await User.findById(user._id).lean();
+      assert.strictEqual(fromDb.primary.number, '11');
+      assert.strictEqual(fromDb.contacts[1].name, 'c');
+      assert.strictEqual(fromDb.contacts[0].phones[0].number, '21');
+      assert.strictEqual(user.primary.number, '10');
+      assert.strictEqual(user.contacts[1].name, 'b');
+      assert.strictEqual(user.contacts[0].phones[0].number, '20');
+    });
+
+    it('reports only the validation errors of modified subdocuments when validating the clone', async function() {
+      const Order = db.model('Order', new Schema({ items: [{ qty: { type: Number, min: 0 } }] }));
+      const order = Order.hydrate({ items: [{ qty: 1 }] });
+      order.items[0].qty = -1;
+
+      const clonedOrder = order.$clone();
+      assert.deepStrictEqual(Object.keys(clonedOrder.validateSync().errors), ['items.0.qty']);
+      const err = await clonedOrder.validate().then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['items.0.qty']);
+    });
+
+    it('does not copy the parent and populate results into every subdocument', async function() {
+      const Person = db.model('Person', new Schema({ name: String }));
+      const Team = db.model('Team', new Schema({
+        lead: { type: 'ObjectId', ref: 'Person' },
+        members: [{ person: { type: 'ObjectId', ref: 'Person' } }]
+      }));
+      const people = await Person.create([{ name: 'a' }, { name: 'b' }]);
+      const { _id } = await Team.create({
+        lead: people[0]._id,
+        members: people.map(person => ({ person: person._id }))
+      });
+      const team = await Team.findById(_id).populate('lead members.person');
+
+      const clonedTeam = team.$clone();
+      assert.ok(clonedTeam.lead.$parent() === clonedTeam);
+      assert.strictEqual(clonedTeam.members[1].person.name, 'b');
+      assert.ok(clonedTeam.members[1].populated('person').equals(people[1]._id));
+      const { options } = clonedTeam.members[1].$populated('person', true);
+      assert.strictEqual(options.path, 'members.person');
+      assert.deepStrictEqual(options._docs, {});
+      assert.deepStrictEqual(options._childDocs, []);
+
+      // Cloning only the populated document keeps the original parent
+      assert.ok(team.lead.$parent() === team);
+      assert.ok(team.lead.$clone().$parent() === team);
+    });
+
+    it('clones the scope that document array elements share once', async function() {
+      const User = db.model('User', new Schema({ contacts: [{ name: String }] }));
+      const user = new User({ contacts: [{ name: 'a' }, { name: 'b' }] });
+      await user.validate();
+
+      const { pathsToScopes } = user.$clone().$__;
+      assert.deepStrictEqual(Object.keys(pathsToScopes), Object.keys(user.$__.pathsToScopes));
+      assert.ok(pathsToScopes['contacts.0'] !== user.$__.pathsToScopes['contacts.0']);
+      assert.ok(pathsToScopes['contacts.0'] === pathsToScopes['contacts.1']);
+      assert.deepStrictEqual(pathsToScopes['contacts.0'].map(({ name }) => name), ['a', 'b']);
+    });
+  });
+
   describe('$clone() does not leak state to the original document', function() {
     it('cloned document array $parent() returns the cloned root document', function() {
       // Arrange

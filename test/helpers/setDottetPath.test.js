@@ -46,4 +46,16 @@ describe('setDottedPath', function() {
       nonExistentField: 'I should not be present'
     });
   });
+
+  it('does not set a value when a special property is an intermediate path segment', function() {
+    const obj = { nested: { name: 'original' } };
+
+    setDottedPath(obj, '__proto__.polluted', 'yes');
+    setDottedPath(obj, 'nested.constructor.name', 'changed');
+    setDottedPath(obj, 'nested.__proto__.polluted', 'yes');
+    setDottedPath(obj, 'nested.prototype.polluted', 'yes');
+
+    assert.deepStrictEqual(obj, { nested: { name: 'original' } });
+    assert.strictEqual({}.polluted, undefined);
+  });
 });

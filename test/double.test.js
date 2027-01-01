@@ -301,6 +301,29 @@ describe('Double', function() {
         }
       });
     });
+
+    describe('when a non-numeric object is provided to a Double field', () => {
+      it('throws a CastError upon validation instead of casting to Double(NaN)', async() => {
+        for (const value of [{}, { a: 1 }, new Date('invalid')]) {
+          const doc = new Test({ myDouble: value });
+
+          assert.deepStrictEqual(doc.myDouble, undefined);
+          const err = await doc.validate().catch(e => e);
+          assert.ok(err);
+          assert.ok(err.errors['myDouble']);
+          assert.equal(err.errors['myDouble'].name, 'CastError');
+        }
+      });
+
+      it('still casts explicit NaN values to Double(NaN)', function() {
+        for (const value of [NaN, 'NaN', new BSON.Double(NaN)]) {
+          const doc = new Test({ myDouble: value });
+
+          assert.ok(doc.myDouble instanceof BSON.Double);
+          assert.ok(Number.isNaN(doc.myDouble.valueOf()));
+        }
+      });
+    });
   });
 
   describe('custom casters', () => {

@@ -33,6 +33,24 @@ describe('cast: ', function() {
       }, /Cast to ObjectId failed/);
     });
 
+    it('does not cast a single-element array to an ObjectId', function() {
+      const schema = new Schema({ x: Schema.Types.ObjectId });
+      const id = new ObjectId();
+
+      for (const value of [[id.toString()], [[id.toString()]], [id]]) {
+        assert.throws(function() {
+          schema.path('x').cast(value);
+        }, /Cast to ObjectId failed/);
+      }
+
+      // A nested array in a query filter is not a valid ObjectId either,
+      // while a flat array still casts to `$in` as above.
+      assert.throws(function() {
+        cast(schema, { x: [[id.toString()]] });
+      }, /Cast to ObjectId failed/);
+      assert.deepEqual(cast(schema, { x: [id.toString()] }), { x: { $in: [id] } });
+    });
+
     it('casts array with Strings to $in query', function() {
       const schema = new Schema({ x: String });
       const strings = ['bleep', 'bloop'];

@@ -88,6 +88,9 @@ declare module 'mongoose' {
     $isModified<T extends keyof DocType>(path?: T | Array<T>, options?: { ignoreAtomics?: boolean } | null): boolean;
     $isModified(path?: string | Array<string>, options?: { ignoreAtomics?: boolean } | null): boolean;
 
+    /** Boolean flag indicating whether the document is new. */
+    $isNew: boolean;
+
     /** Checks if a path is invalid */
     $isValid(path: string): boolean;
 

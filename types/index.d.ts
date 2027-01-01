@@ -973,12 +973,16 @@ declare module 'mongoose' {
     [K in keyof T]: FlattenProperty<T[K]>;
   };
 
+  type IdlessDocumentArray<T> = import('./inferschematype').DocumentArrayWithoutId<T>;
+
   export type BufferToBinaryProperty<T> = unknown extends Buffer
     ? T
     : T extends Buffer
       ? mongodb.Binary
       : T extends Types.DocumentArray<infer ItemType>
         ? Types.DocumentArray<BufferToBinary<ItemType>>
+        : T extends IdlessDocumentArray<infer ItemType>
+          ? IdlessDocumentArray<BufferToBinary<ItemType>>
         : T extends Types.Subdocument<unknown, unknown, infer SubdocType>
           ? HydratedSingleSubdocument<BufferToBinary<SubdocType>>
           : BufferToBinary<T>;
@@ -1016,6 +1020,8 @@ declare module 'mongoose' {
               ? { type: 'buffer', data: number[] }
               : T[K] extends Types.DocumentArray<infer ItemType>
                   ? Types.DocumentArray<BufferToBinary<ItemType>>
+                  : T[K] extends IdlessDocumentArray<infer ItemType>
+                    ? IdlessDocumentArray<BufferToBinary<ItemType>>
                   : T[K] extends Types.Subdocument<unknown, unknown, infer SubdocType>
                     ? HydratedSingleSubdocument<SubdocType>
                     : BufferToBinary<T[K]>;
@@ -1039,6 +1045,8 @@ declare module 'mongoose' {
                 ? string
                 : T[K] extends Types.DocumentArray<infer ItemType>
                     ? Types.DocumentArray<UUIDToString<ItemType>>
+                    : T[K] extends IdlessDocumentArray<infer ItemType>
+                      ? IdlessDocumentArray<UUIDToString<ItemType>>
                     : T[K] extends Types.Subdocument<unknown, unknown, infer SubdocType>
                       ? HydratedSingleSubdocument<UUIDToString<SubdocType>>
                       : UUIDToString<T[K]>;
@@ -1064,6 +1072,8 @@ declare module 'mongoose' {
             ? string
             : T[K] extends Types.DocumentArray<infer ItemType>
                 ? Types.DocumentArray<ObjectIdToString<ItemType>>
+                : T[K] extends IdlessDocumentArray<infer ItemType>
+                  ? IdlessDocumentArray<ObjectIdToString<ItemType>>
                 : T[K] extends Types.Subdocument<unknown, unknown, infer SubdocType>
                   ? HydratedSingleSubdocument<ObjectIdToString<SubdocType>>
                   : ObjectIdToString<T[K]>;
@@ -1085,6 +1095,8 @@ declare module 'mongoose' {
               ? string | null | undefined
               : T[K] extends Types.DocumentArray<infer ItemType>
                   ? Types.DocumentArray<DateToString<ItemType>>
+                  : T[K] extends IdlessDocumentArray<infer ItemType>
+                    ? IdlessDocumentArray<DateToString<ItemType>>
                   : T[K] extends Types.Subdocument<unknown, unknown, infer SubdocType>
                     ? HydratedSingleSubdocument<DateToString<SubdocType>>
                     : DateToString<T[K]>;
@@ -1100,6 +1112,8 @@ declare module 'mongoose' {
       : T extends Record<string, any> ? {
         [K in keyof T]: T[K] extends Types.DocumentArray<infer ItemType>
           ? ItemType[]
+          : T[K] extends IdlessDocumentArray<infer ItemType>
+            ? ItemType[]
           : T[K] extends Types.Subdocument<unknown, unknown, infer SubdocType>
             ? SubdocType
             : SubdocsToPOJOs<T[K]>;
@@ -1163,6 +1177,8 @@ declare module 'mongoose' {
     // Handle DocumentArray - recurse into items
     : T extends Types.DocumentArray<infer ItemType>
       ? Types.DocumentArray<ApplyFlattenTransforms<ItemType, O>>
+      : T extends IdlessDocumentArray<infer ItemType>
+        ? IdlessDocumentArray<ApplyFlattenTransforms<ItemType, O>>
     // Handle plain arrays - recurse into items
     : T extends Array<infer ItemType>
       ? ApplyFlattenTransforms<ItemType, O>[]
@@ -1223,7 +1239,9 @@ declare module 'mongoose' {
   type FlattenProperty<T> = T extends Map<any, infer V>
       ? Record<string, V> : T extends TreatAsPrimitives
       ? T : T extends Document ? T : T extends Types.DocumentArray<infer ItemType>
-        ? Types.DocumentArray<FlattenMaps<ItemType>> : FlattenMaps<T>;
+        ? Types.DocumentArray<FlattenMaps<ItemType>>
+        : T extends IdlessDocumentArray<infer ItemType>
+          ? IdlessDocumentArray<FlattenMaps<ItemType>> : FlattenMaps<T>;
 
   export type actualPrimitives = string | boolean | number | bigint | symbol | null | undefined;
   export type TreatAsPrimitives = actualPrimitives | NativeDate | RegExp | symbol | Error | BigInt | Types.ObjectId | Buffer | Function | mongodb.Binary | mongodb.ClientSession;

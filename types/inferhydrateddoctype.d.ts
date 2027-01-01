@@ -1,4 +1,9 @@
 import {
+  ArrayIdOption,
+  ArrayItemId,
+  DocumentArrayWithoutId,
+  InlineArrayItem,
+  StripId,
   IsPathRequired,
   IsSchemaTypeFromBuiltinClass,
   RequiredPaths,
@@ -89,6 +94,25 @@ declare module 'mongoose' {
       : never
     : never;
 
+  // Keep the embedded schema's resolved fields, methods and virtuals. Only a
+  // top-level model gets the generated version key.
+  type HydratedSchemaArray<Enforced, Doc, Hydrated, Def, Options, Id,
+    Raw = IsItRecordAndNotAny<Enforced> extends true ? Enforced : unknown extends Def ? Doc : InferRawDocType<Def, ResolveSchemaOptions<Options>>,
+    Item = IsItRecordAndNotAny<Enforced> extends true
+      ? Omit<Hydrated, Exclude<keyof Document | keyof Default__v<{ _id: unknown }, Options>, keyof Raw>>
+      : unknown extends Def ? Raw : InferHydratedDocType<Def, ResolveSchemaOptions<Options>>> =
+    ArrayItemId<Raw, Id, Options> extends false
+      ? DocumentArrayWithoutId<StripId<Raw>, 'id' extends keyof Raw ? Item : Omit<Item, 'id'>>
+      : Types.DocumentArray<Raw, Types.Subdocument<InferId<Raw>, unknown, Raw> & Item>;
+
+  type HydratedInlineArray<T, Options, Key extends string,
+    Def = T extends { _id: false } ? Omit<T, '_id'> : T,
+    Raw = InferRawDocType<Def, { typeKey: Key }>,
+    Item = InferHydratedDocType<Def, { typeKey: Key }>> =
+    ArrayIdOption<Options, ArrayIdOption<T>> extends false
+      ? DocumentArrayWithoutId<StripId<Raw>, Item>
+      : Types.DocumentArray<Raw, Types.Subdocument<InferId<Raw>, unknown, Item> & Item>;
+
   /**
    * Same as inferSchemaType, except:
    *
@@ -108,26 +132,20 @@ declare module 'mongoose' {
     : PathValueType extends Schema<any, any, any, any, any, any, any, any, infer THydratedDocumentType> ?
       THydratedDocumentType :
         PathValueType extends AnyArray<infer Item> ?
-          IfEquals<Item, never, any[], Item extends Schema<infer EmbeddedRawDocType, any, any, any, any, any, any, any, infer EmbeddedHydratedDocType extends AnyObject, infer TSchemaDefition> ?
-            IsItRecordAndNotAny<EmbeddedRawDocType> extends true ?
-              Types.DocumentArray<EmbeddedRawDocType, Types.Subdocument<EmbeddedHydratedDocType['_id'], unknown, EmbeddedHydratedDocType> & EmbeddedHydratedDocType> :
-              Types.DocumentArray<InferRawDocType<TSchemaDefition>, Types.Subdocument<InferHydratedDocType<TSchemaDefition>['_id'], unknown, InferHydratedDocType<TSchemaDefition>> & InferHydratedDocType<TSchemaDefition>> :
+          IfEquals<Item, never, any[], Item extends Schema<infer E, any, any, any, any, any, infer S, infer Raw, infer H, infer D> ?
+            HydratedSchemaArray<E, Raw, H, D, S, ArrayIdOption<Options>> :
             Item extends Record<TypeKey, any> ?
+              Item[TypeKey] extends Schema<infer E, any, any, any, any, any, infer S, infer Raw, infer H, infer D> ?
+                HydratedSchemaArray<E, Raw, H, D, S, ArrayIdOption<Item, ArrayIdOption<Options>>> :
               Item[TypeKey] extends Function | String ?
                 Types.Array<ObtainHydratedDocumentPathType<Item, TypeKey>> :
-                Types.DocumentArray<
-                  InferRawDocType<Item>,
-                  Types.Subdocument<InferHydratedDocType<Item>['_id'], unknown, InferHydratedDocType<Item>> & InferHydratedDocType<Item>
-                >:
+                HydratedInlineArray<InlineArrayItem<Item, TypeKey>, Options, TypeKey> :
               IsSchemaTypeFromBuiltinClass<Item> extends true ?
                 Types.Array<ResolveHydratedPathType<Item, { enum: Exclude<Options['enum'], undefined> }, TypeKey>> :
                 IsItRecordAndNotAny<Item> extends true ?
                   Item extends Record<string, never> ?
                     Types.Array<ObtainHydratedDocumentPathType<Item, TypeKey>> :
-                    Types.DocumentArray<
-                      InferRawDocType<Item>,
-                      Types.Subdocument<InferHydratedDocType<Item>['_id'], unknown, InferHydratedDocType<Item>> & InferHydratedDocType<Item>
-                    > :
+                    HydratedInlineArray<Item, Options, TypeKey> :
                   Types.Array<ObtainHydratedDocumentPathType<Item, TypeKey>>
           >
     : PathValueType extends StringSchemaDefinition ? PathEnumOrString<Options['enum']>

@@ -51,4 +51,14 @@ describe('SchemaDate', function() {
     assert.ok(doc.x instanceof Date);
     assert.equal(doc.x.getTime(), timestamp);
   });
+
+  it('does not cast an array to a date', function() {
+    for (const value of [['2017-10-01'], [2017, 10, 1], [0]]) {
+      const doc = new M({ x: value });
+      const err = doc.validateSync();
+      assert.ok(err);
+      assert.ok(err.errors.x);
+      assert.equal(err.errors.x.name, 'CastError');
+    }
+  });
 });

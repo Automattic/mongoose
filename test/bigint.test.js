@@ -39,6 +39,21 @@ describe('BigInt', function() {
     assert.strictEqual(doc.bigint2, 997n);
   });
 
+  it('casts empty and whitespace-only strings to null', function() {
+    const schema = new Schema({
+      bigint1: 'BigInt',
+      bigint2: 'BigInt'
+    });
+    const Test = mongoose.model('Test', schema);
+
+    const doc = new Test({
+      bigint1: '',
+      bigint2: ' \t\n '
+    });
+    assert.strictEqual(doc.bigint1, null);
+    assert.strictEqual(doc.bigint2, null);
+  });
+
   it('handles cast errors', async function() {
     const schema = new Schema({
       bigint: 'BigInt'

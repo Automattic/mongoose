@@ -190,6 +190,20 @@ describe('document: strictRead option:', function() {
       assert.equal(doc.items[0].name, 'item1');
       assert.equal(doc.items[0]._doc.extra, undefined, 'unknown field in array element should be stripped');
     });
+
+    it('throws on unknown fields inside subdocuments with strictRead: \'throw\'', async function() {
+      const childSchema = new Schema({ name: String }, { strictRead: 'throw', _id: false });
+      const schema = new Schema({ child: childSchema, items: [childSchema] }, { strictRead: 'throw' });
+      const TestModel = db.model('StrictReadThrowSubdoc', schema);
+
+      for (const obj of [{ child: { name: 'a', extra: 1 } }, { items: [{ name: 'a' }, { name: 'b', extra: 1 }] }]) {
+        const { insertedId } = await TestModel.collection.insertOne(obj);
+        await assert.rejects(
+          () => TestModel.findById(insertedId),
+          { name: 'StrictModeError', message: /Field `extra` is not in schema and strictRead is set to throw/ }
+        );
+      }
+    });
   });
 
   describe('global strictRead setting', function() {

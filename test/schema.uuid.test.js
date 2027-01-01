@@ -72,6 +72,27 @@ describe('SchemaUUID', function() {
     assert.ok(errors.x.reason.message.includes('not a valid UUID string'), errors.x.reason.message);
   });
 
+  it('should throw error for strings that merely contain a UUID', function() {
+    const uuid = '09190f70-3d30-11e5-8814-0f4df9a59c41';
+    for (const value of [`prefix:${uuid}`, `${uuid}-extra`, `id=${uuid};`, `${uuid}abcd`]) {
+      const doc = new Model({ x: value });
+      const res = doc.validateSync();
+      assert.ok(res !== null && res !== undefined, value);
+      assert.ok(res.errors.x instanceof mongoose.Error.CastError, value);
+      assert.ok(res.errors.x.reason.message.includes('not a valid UUID string'), res.errors.x.reason.message);
+    }
+  });
+
+  it('should throw error when casting an array to a UUID', function() {
+    const uuid = '09190f70-3d30-11e5-8814-0f4df9a59c41';
+    for (const value of [[uuid], [[uuid]], [new mongoose.Types.UUID(uuid)]]) {
+      const doc = new Model({ x: value });
+      const res = doc.validateSync();
+      assert.ok(res !== null && res !== undefined);
+      assert.ok(res.errors.x instanceof mongoose.Error.CastError);
+    }
+  });
+
   it('casts nil and max UUID strings', function() {
     const nil = '00000000-0000-0000-0000-000000000000';
     const max = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
@@ -344,3 +365,4 @@ describe('SchemaUUID', function() {
     );
   });
 });
+

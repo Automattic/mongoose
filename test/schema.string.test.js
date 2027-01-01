@@ -30,4 +30,26 @@ describe('SchemaString', function() {
     const doc = new M({ x: 'abc' });
     await doc.validate();
   });
+
+  it('throws a cast error if a custom toString() returns a non-string', function() {
+    const schema = new Schema({ name: String });
+    mongoose.deleteModel(/TestStringCast/);
+    const StringCastModel = mongoose.model('TestStringCast', schema);
+
+    for (const value of [
+      { toString: () => 42 },
+      { toString: () => null },
+      { toString: () => true },
+      { toString: () => ({}) }
+    ]) {
+      const doc = new StringCastModel({ name: value });
+      assert.ok(doc.validateSync().errors.name);
+      assert.strictEqual(doc.name, undefined);
+    }
+
+    // Objects whose custom `toString()` returns a string still cast
+    const doc = new StringCastModel({ name: { toString: () => 'hello' } });
+    assert.strictEqual(doc.name, 'hello');
+    assert.ifError(doc.validateSync());
+  });
 });

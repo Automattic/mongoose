@@ -8290,6 +8290,152 @@ describe('document', function() {
       assert.ok(err);
       assert.equal(err.errors['yearOfBirth'].name, 'StrictModeError');
     });
+
+    it('keeps immutable properties when overwriting a nested path (gh-16977)', async function() {
+      const schema = new Schema({
+        meta: {
+          createdBy: { type: String, immutable: true },
+          views: Number,
+          source: {
+            ip: { type: String, immutable: true },
+            agent: String
+          }
+        }
+      });
+      const Model = db.model('Test1', schema);
+      const { _id } = await Model.create({
+        meta: { createdBy: 'Ann', views: 1, source: { ip: '127.0.0.1', agent: 'a' } }
+      });
+      const overwriteMeta = async meta => {
+        const doc = await Model.findById(_id);
+        doc.set({ meta });
+        await doc.save();
+        return Model.findById(_id).lean().then(doc => doc.meta);
+      };
+
+      // Same value
+      assert.deepStrictEqual(
+        await overwriteMeta({ createdBy: 'Ann', views: 2, source: { ip: '127.0.0.1', agent: 'b' } }),
+        { createdBy: 'Ann', views: 2, source: { ip: '127.0.0.1', agent: 'b' } }
+      );
+      // Different value
+      assert.deepStrictEqual(
+        await overwriteMeta({ createdBy: 'Bob', views: 3, source: { ip: '10.0.0.1', agent: 'c' } }),
+        { createdBy: 'Ann', views: 3, source: { ip: '127.0.0.1', agent: 'c' } }
+      );
+      // Leaving out the immutable properties still removes the other properties
+      const meta = await overwriteMeta({ views: 4 });
+      assert.deepStrictEqual(meta, { createdBy: 'Ann', views: 4, source: { ip: '127.0.0.1' } });
+      assert.deepStrictEqual(Object.keys(meta), ['createdBy', 'views', 'source']);
+    });
+
+    it('keeps immutable properties of subdocs when overwriting a nested path (gh-16977)', async function() {
+      const ownerSchema = new Schema({
+        userId: { type: String, immutable: true },
+        name: String
+      }, { _id: false });
+      const Model = db.model('Test1', new Schema({ meta: { views: Number, owner: ownerSchema } }));
+      const { _id } = await Model.create({ meta: { views: 1, owner: { userId: 'u1', name: 'Ann' } } });
+
+      let doc = await Model.findById(_id);
+      doc.meta = { views: 2, owner: { userId: 'u2', name: 'Anna' } };
+      await doc.save();
+      let fromDb = await Model.findById(_id).lean();
+      assert.deepStrictEqual(fromDb.meta, { views: 2, owner: { userId: 'u1', name: 'Anna' } });
+
+      // `owner` itself is not immutable, so leaving it out removes it
+      doc = await Model.findById(_id);
+      doc.meta = { views: 3 };
+      await doc.save();
+      fromDb = await Model.findById(_id).lean();
+      assert.deepStrictEqual(fromDb.meta, { views: 3 });
+    });
+
+    it('keeps unsaved changes to immutable arrays when overwriting a nested path (gh-16977)', async function() {
+      const schema = new Schema({
+        meta: { views: Number, tags: { type: [String], immutable: true } }
+      });
+      const Model = db.model('Test1', schema);
+      const { _id } = await Model.create({ meta: { views: 1, tags: ['a'] } });
+
+      const doc = await Model.findById(_id);
+      doc.meta.tags.push('b');
+      doc.meta = { views: 2 };
+      await doc.save();
+      doc.meta.tags.push('c');
+      await doc.save();
+
+      const fromDb = await Model.findById(_id).lean();
+      assert.deepStrictEqual(fromDb.meta, { views: 2, tags: ['a', 'b', 'c'] });
+    });
+
+    it('saves changes once when overwriting a nested path with immutable properties after `save()` (gh-16977)', async function() {
+      const schema = new Schema({
+        meta: { source: { count: Number, tags: { type: [String], immutable: true } } }
+      });
+      const Model = db.model('Test1', schema);
+      const doc = await Model.create({ meta: { source: { count: 1, tags: ['a'] } } });
+
+      doc.meta.source.tags.push('b');
+      doc.meta = { source: { count: 2, tags: ['a', 'b'] } };
+      await doc.save();
+      doc.meta = { source: { count: 2, tags: ['a', 'b'] } };
+      await doc.save();
+      let fromDb = await Model.findById(doc._id).lean();
+      assert.deepStrictEqual(fromDb.meta, { source: { count: 2, tags: ['a', 'b'] } });
+
+      doc.meta.source.count = 3;
+      doc.meta = { source: { count: 2, tags: ['a', 'b'] } };
+      doc.meta.source = { count: 3, tags: ['a', 'b'] };
+      await doc.save();
+      fromDb = await Model.findById(doc._id).lean();
+      assert.deepStrictEqual(fromDb.meta, { source: { count: 3, tags: ['a', 'b'] } });
+    });
+
+    it('checks immutable properties when overwriting a nested path with strict mode `throw` (gh-16977)', async function() {
+      const schema = new Schema({
+        meta: { createdBy: { type: String, immutable: true }, views: Number }
+      }, { strict: 'throw' });
+      const Model = db.model('Test1', schema);
+      const { _id } = await Model.create({ meta: { createdBy: 'Ann', views: 1 } });
+
+      const doc = await Model.findById(_id);
+      doc.meta = { createdBy: 'Ann', views: 2 };
+      await doc.save();
+      const fromDb = await Model.findById(_id).lean();
+      assert.deepStrictEqual(fromDb.meta, { createdBy: 'Ann', views: 2 });
+
+      doc.meta = { createdBy: 'Bob', views: 3 };
+      const err = await doc.save().then(() => null, err => err);
+      assert.strictEqual(err?.errors['meta.createdBy']?.name, 'StrictModeError');
+    });
+
+    it('allows overwriting properties underneath a nested path that are not currently immutable (gh-16977)', async function() {
+      const schema = new Schema({
+        locked: Boolean,
+        meta: { createdBy: { type: String, immutable: doc => doc.locked }, views: Number }
+      });
+      const Model = db.model('Test1', schema);
+      const { _id } = await Model.create({ locked: true, meta: { createdBy: 'Ann', views: 1 } });
+
+      const doc = await Model.findById(_id);
+      doc.meta = { createdBy: 'Bob', views: 2 };
+      assert.deepStrictEqual(doc.toObject().meta, { createdBy: 'Ann', views: 2 });
+      doc.set('meta', { createdBy: 'Bob', views: 3 }, { overwriteImmutable: true });
+      assert.deepStrictEqual(doc.toObject().meta, { createdBy: 'Bob', views: 3 });
+
+      doc.locked = false;
+      doc.meta = { createdBy: 'Cat', views: 4 };
+      assert.deepStrictEqual(doc.toObject().meta, { createdBy: 'Cat', views: 4 });
+      doc.meta = { views: 5 };
+      await doc.save();
+      const fromDb = await Model.findById(_id).lean();
+      assert.deepStrictEqual(fromDb.meta, { views: 5 });
+
+      const newDoc = new Model({ locked: true, meta: { createdBy: 'Ann', views: 1 } });
+      newDoc.meta = { views: 2 };
+      assert.deepStrictEqual(newDoc.toObject().meta, { views: 2 });
+    });
   });
 
   it('consistent post order traversal for array subdocs (gh-7929)', function() {

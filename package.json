@@ -60,7 +60,7 @@
     "ncp": "^2.0.0",
     "pug": "3.0.4",
     "sinon": "22.1.0",
-    "tstyche": "^7.0.0",
+    "tstyche": "^8.1.2",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.31.1",
     "uuid": "14.0.3",

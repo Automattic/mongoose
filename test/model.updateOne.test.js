@@ -2383,6 +2383,67 @@ describe('model: updateOne:', function() {
       }
     });
 
+    it('skips validators for query operators in $pull (gh-6960)', async function() {
+      const validated = [];
+      const schema = new Schema({
+        reviews: [{
+          _id: false,
+          author: { type: String, required: true },
+          rating: { type: Number, min: 1, max: 5 },
+          score: {
+            type: Number,
+            validate: function(score) {
+              validated.push(score);
+              return typeof score === 'number';
+            }
+          }
+        }]
+      });
+      const Model = db.model('Test', schema);
+      const reviews = [
+        { author: 'alice', rating: 1, score: 10 },
+        { author: 'bob', rating: 5, score: 20 }
+      ];
+
+      const conditions = [
+        { rating: { $lt: 3 } },
+        { score: { $lte: 10 } },
+        { author: { $ne: 'bob' } },
+        { author: { $nin: ['bob'] } },
+        { author: { $regex: '^al' } },
+        { author: /^al/ }
+      ];
+      for (const condition of conditions) {
+        const doc = await Model.create({ reviews });
+        validated.length = 0;
+
+        await Model.updateOne({ _id: doc._id }, { $pull: { reviews: condition } }, { runValidators: true });
+        assert.deepStrictEqual(validated, []);
+        let updated = await Model.findById(doc._id).lean();
+        assert.deepStrictEqual(updated.reviews, [reviews[1]]);
+
+        updated = await Model.findOneAndUpdate(
+          { _id: doc._id },
+          { $pull: { reviews: { rating: { $gte: 3 } } } },
+          { runValidators: true, returnDocument: 'after' }
+        ).lean();
+        assert.deepStrictEqual(updated.reviews, []);
+      }
+    });
+
+    it('still validates values in $pull next to query operators (gh-6960)', async function() {
+      const schema = new Schema({
+        reviews: [{ author: String, rating: { type: Number, min: 1 } }]
+      });
+      const Model = db.model('Test', schema);
+
+      const err = await Model.updateOne({}, {
+        $pull: { reviews: { author: { $ne: 'bob' }, rating: 0 } }
+      }, { runValidators: true }).then(() => null, err => err);
+      assert.ok(err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['reviews.rating']);
+    });
+
     it('$pull with updateValidators and required array (gh-6341)', function() {
       const RecordingSchema = new Schema({ name: String });
 

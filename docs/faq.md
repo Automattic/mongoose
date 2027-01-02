@@ -460,6 +460,8 @@ it may be due to mixing callbacks and promises, which is no longer possible in c
 
 * the array was selected using an `$elemMatch` projection
 * the array was populated using `populate()` with `skip`, `limit`, query conditions, or options that exclude `_id`
+* the array was selected using a `$slice` projection that doesn't start at the first element, like `{ $slice: -1 }`, and you changed one of the elements. The indexes in the document don't match the indexes in MongoDB, so the change would end up in a different element
+* the array was selected using a `$slice` projection, and you set an index after the last element that `$slice` can return, like `doc.arr.set(2, 'value')` with `{ $slice: 2 }`. MongoDB may have an element at that index that wasn't loaded, so the change would overwrite it. Use `push()` to add an element instead
 * the save would result in MongoDB performing a `$set` or `$pop` of the entire array
 
 Because only part of the array is in memory, Mongoose can't safely reconstruct the full array to send back to MongoDB without risking data loss, so it throws `DivergentArrayError` instead.

@@ -729,6 +729,22 @@ describe('schema', function() {
       assert.equal(g.message, 'A getter must be a function.');
 
     });
+    it('path() returns undefined for undeclared flat paths and Mixed for nested paths under a Mixed parent (gh-17033)', function() {
+      const schema = new Schema({
+        name: String,
+        nested: Schema.Types.Mixed
+      });
+      let hasMixedParentCalls = 0;
+      const originalHasMixedParent = schema.hasMixedParent;
+      schema.hasMixedParent = function(path) {
+        ++hasMixedParentCalls;
+        return originalHasMixedParent.call(this, path);
+      };
+      assert.equal(schema.path('undeclared'), undefined);
+      assert.equal(hasMixedParentCalls, 0);
+      assert.ok(schema.path('nested.child') instanceof Schema.Types.Mixed);
+      assert.ok(schema.path('nested') instanceof Schema.Types.Mixed);
+    });
     it('auto _id', function() {
       let schema = new Schema({
         name: String

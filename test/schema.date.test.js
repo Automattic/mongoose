@@ -51,4 +51,15 @@ describe('SchemaDate', function() {
     assert.ok(doc.x instanceof Date);
     assert.equal(doc.x.getTime(), timestamp);
   });
+
+  it('min/max validators accept 0 as a boundary', function() {
+    const schema = new Schema({ d: { type: Date, min: 0, max: 0 } });
+    mongoose.deleteModel(/TestDateMinMaxZero/);
+    const M2 = mongoose.model('TestDateMinMaxZero', schema);
+    assert.strictEqual(schema.path('d').validators.filter(v => v.type === 'min').length, 1);
+    assert.strictEqual(schema.path('d').validators.filter(v => v.type === 'max').length, 1);
+    assert.ifError(new M2({ d: new Date(0) }).validateSync());
+    assert.ok(new M2({ d: new Date(-1) }).validateSync().errors.d);
+    assert.ok(new M2({ d: new Date(1) }).validateSync().errors.d);
+  });
 });

@@ -1274,6 +1274,34 @@ describe('types array', function() {
       assert.deepStrictEqual(doc.ids.map(id => id.toString()), [uuid1, uuid2, uuid3]);
     });
 
+    it('works with ObjectId arrays that contain null', async function() {
+      const Test = db.model('Test', new Schema({ ids: [Schema.ObjectId] }));
+      const [id1, id2, id3] = [1, 2, 3].map(() => new mongoose.Types.ObjectId());
+      const { _id } = await Test.create({ ids: [null, id1] });
+
+      const doc = await Test.findById(_id).orFail();
+      const added = doc.ids.addToSet(id1, id2, null, id3);
+      assert.deepStrictEqual(added, [id2, id3]);
+      await doc.save();
+
+      const fromDb = await Test.findById(_id).lean().orFail();
+      assert.deepStrictEqual(fromDb.ids, [null, id1, id2, id3]);
+    });
+
+    it('does not treat null as the same value as the Unix epoch in date arrays', async function() {
+      const Test = db.model('Test', new Schema({ dates: [Date] }));
+      const epoch = new Date(0);
+      const { _id } = await Test.create({ dates: [null] });
+
+      const doc = await Test.findById(_id).orFail();
+      const added = doc.dates.addToSet(epoch, new Date(0), null);
+      assert.deepStrictEqual(added, [epoch]);
+      await doc.save();
+
+      const fromDb = await Test.findById(_id).lean().orFail();
+      assert.deepStrictEqual(fromDb.dates, [null, epoch]);
+    });
+
     it('skips Decimal128, Double and Buffer values that are already in the array', function() {
       const Test = db.model('Test', new Schema({
         decimals: [Schema.Types.Decimal128],

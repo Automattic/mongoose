@@ -305,6 +305,60 @@ describe('Union', function() {
     await doc2.validate();
   });
 
+  it('validates subdocuments in arrays and maps (gh-15732)', async function() {
+    const subSchema = new Schema({
+      name: { type: String, required: true },
+      age: Number
+    }, { _id: false });
+    const TestModel = db.model('Test', new Schema({
+      docs: { type: 'Union', of: [[subSchema], Number] },
+      map: { type: 'Union', of: [{ type: Map, of: subSchema }, Number] },
+      mapOfDocs: { type: 'Union', of: [{ type: Map, of: [subSchema] }, Number] }
+    }));
+
+    const doc = new TestModel({
+      docs: [{ name: 'valid' }, { age: 1 }, { age: 2 }],
+      map: { a: { name: 'valid' }, b: { age: 1 } },
+      mapOfDocs: { a: [{ name: 'valid' }, { age: 1 }] }
+    });
+    const expected = ['docs.1.name', 'docs.2.name', 'map.b.name', 'mapOfDocs.a.1.name'];
+    const err = await doc.validate().then(() => null, err => err);
+    assert.deepStrictEqual(Object.keys(err?.errors ?? {}).sort(), expected);
+    assert.strictEqual(err.errors['docs.1.name'].kind, 'required');
+    assert.deepStrictEqual(Object.keys(doc.validateSync()?.errors ?? {}).sort(), expected);
+
+    doc.docs[1].name = 'foo';
+    doc.docs[2].name = 'bar';
+    doc.map.get('b').name = 'baz';
+    doc.mapOfDocs.get('a')[1].name = 'qux';
+    await doc.validate();
+    assert.ifError(doc.validateSync());
+
+    await new TestModel({ docs: 1, map: 2, mapOfDocs: 3 }).validate();
+
+    const updateErr = await TestModel.updateOne({}, { docs: [{ age: 1 }], map: { b: { age: 1 } } }, { runValidators: true }).
+      then(() => null, err => err);
+    assert.deepStrictEqual(Object.keys(updateErr?.errors ?? {}).sort(), ['docs.0.name', 'map.b.name']);
+  });
+
+  it('with validateModifiedOnly, only validates modified subdocuments in an array', async function() {
+    const subSchema = new Schema({
+      name: { type: String, required: true },
+      age: { type: Number, max: 100 }
+    }, { _id: false });
+    const TestModel = db.model('Test', new Schema({
+      docs: { type: 'Union', of: [[subSchema], Number] }
+    }));
+
+    const doc = TestModel.hydrate({ docs: [{ age: 1 }, { name: 'foo' }, { name: 'bar' }] });
+    doc.docs.splice(2, 1);
+    await doc.validate({ validateModifiedOnly: true });
+
+    doc.docs[1].age = 101;
+    const err = await doc.validate({ validateModifiedOnly: true }).then(() => null, err => err);
+    assert.deepStrictEqual(Object.keys(err?.errors ?? {}), ['docs.1.age']);
+  });
+
   it('supports toJSONSchema()', function() {
     const schema = new Schema({
       test: {

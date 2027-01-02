@@ -8205,6 +8205,26 @@ describe('model: populate:', function() {
       assert.equal(docs[1].media.duration, 42);
     });
 
+    it('refPath with virtual and inclusive projection', async function() {
+      const postSchema = new Schema({
+        title: String,
+        kind: String,
+        media: { type: Schema.Types.ObjectId, refPath: 'mediaType' }
+      });
+      postSchema.virtual('mediaType').get(function() { return this.kind === 'image' ? 'Image' : 'Video'; });
+
+      const Post = db.model('BlogPost', postSchema);
+      const Image = db.model('Image', new Schema({ url: String }));
+      db.model('Video', new Schema({ url: String }));
+
+      const image = await Image.create({ url: 'test' });
+      await Post.create({ title: 'post', kind: 'image', media: image._id });
+
+      const doc = await Post.findOne().select('kind media').populate('media');
+      assert.ok(doc.populated('media'));
+      assert.equal(doc.media.url, 'test');
+    });
+
     it('count with subdocs (gh-7573)', async function() {
       const DeveloperSchema = Schema({ name: String });
       const TeamSchema = Schema({

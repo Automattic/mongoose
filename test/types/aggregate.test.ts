@@ -52,6 +52,19 @@ async function run() {
     }, { batchSize: 2 });
   }
 
+  // Aggregate.prototype.append()
+  const pipeline: PipelineStage[] = [{ $match: { name: 'foo' } }, { $limit: 2 }];
+  const aggregate = Test.aggregate<ITest>();
+  expect(aggregate.append(pipeline)).type.toBe<Aggregate<ITest[]>>();
+  expect(aggregate.append(...pipeline)).type.toBe<Aggregate<ITest[]>>();
+  expect(aggregate.append).type.not.toBeCallableWith(pipeline, { $limit: 1 });
+
+  // Aggregate.prototype.redact()
+  const condition: Expression.Eq = { $eq: ['$level', 5] };
+  expect(aggregate.redact({ $cond: { if: condition, then: '$$PRUNE', else: '$$DESCEND' } })).type.toBe<Aggregate<ITest[]>>();
+  expect(aggregate.redact(condition, '$$PRUNE', '$$DESCEND')).type.toBe<Aggregate<ITest[]>>();
+  expect(aggregate.redact).type.not.toBeCallableWith(condition, '$$PRUNE');
+
   // Aggregate.prototype.sort()
   expect(await Test.aggregate<ITest>().sort('-name')).type.toBe<ITest[]>();
   expect(await Test.aggregate<ITest>().sort({ name: 1 })).type.toBe<ITest[]>();

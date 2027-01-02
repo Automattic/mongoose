@@ -78,6 +78,18 @@ describe('isIndexEqual', function() {
     }));
   });
 
+  it('treats `unique: false` as equivalent to an omitted `unique` option', function() {
+    const dbIndex = { v: 2, key: { name: 1 }, name: 'name_1' };
+    assert.ok(isIndexEqual({ name: 1 }, { unique: false }, dbIndex));
+    assert.ok(isIndexEqual({ name: 1 }, {}, dbIndex));
+    assert.ok(!isIndexEqual({ name: 1 }, { unique: true }, dbIndex));
+
+    const uniqueDbIndex = { ...dbIndex, unique: true };
+    assert.ok(isIndexEqual({ name: 1 }, { unique: true }, uniqueDbIndex));
+    assert.ok(!isIndexEqual({ name: 1 }, { unique: false }, uniqueDbIndex));
+    assert.ok(!isIndexEqual({ name: 1 }, {}, uniqueDbIndex));
+  });
+
   it('handles text indexes (gh-9225)', function() {
     const key = { name: 'text' };
     const options = {};

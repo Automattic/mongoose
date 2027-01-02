@@ -701,6 +701,27 @@ describe('model', function() {
       assert.deepEqual(diff2, { toCreate: [], toDrop: [] });
     });
 
+    it('should not find a diff when calling diffIndexes after syncIndexes with `unique: false` indexes', async function() {
+      const schema = new Schema({
+        name: { type: String, index: true, unique: false },
+        email: { type: String, index: { unique: false, sparse: true } },
+        age: Number
+      }, { autoIndex: false });
+      schema.index({ age: 1, name: -1 }, { unique: false });
+
+      const TestModel = db.model('Test', schema);
+      await TestModel.init();
+
+      const dropped = await TestModel.syncIndexes();
+      assert.deepStrictEqual(dropped, []);
+
+      const diff = await TestModel.diffIndexes();
+      assert.deepStrictEqual(diff, { toDrop: [], toCreate: [] });
+
+      const dropped2 = await TestModel.syncIndexes();
+      assert.deepStrictEqual(dropped2, []);
+    });
+
     it('cleanIndexes (gh-6676)', async function() {
 
       let M = db.model('Test', new Schema({

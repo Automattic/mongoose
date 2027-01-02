@@ -405,6 +405,37 @@ describe('model field selection', function() {
         }
       });
 
+      it('throws if an index after the slice is set', async function() {
+        for (const $slice of [2, [0, 2], ['$nested.numbers', 2], ['$nested.numbers', 0, 2]]) {
+          await assertDivergent({ 'nested.numbers': { $slice } }, doc => { doc.nested.numbers.set(2, 99); });
+          await assertDivergent({ 'nested.numbers': { $slice } }, doc => { doc.nested.numbers[2] = 99; });
+          await assertDivergent({ 'nested.numbers': { $slice } }, doc => { doc.set('nested.numbers.2', 99); });
+        }
+        await assertDivergent({ comments: { $slice: 2 } }, doc => { doc.comments.set(2, { text: 'changed' }); });
+        await assertDivergent({ 'comments.tags': { $slice: 1 } }, doc => { doc.comments[0].tags.set(1, 'c'); });
+      });
+
+      it('saves if the slice is longer than the array', async function() {
+        const doc = await Test.findById(_id).select({ 'nested.numbers': { $slice: 5 } });
+        doc.nested.numbers.set(3, 4);
+        await doc.save();
+        const { nested } = await Test.findById(_id).lean();
+        assert.deepEqual(nested.numbers, [1, 2, 3, 4]);
+      });
+
+      it('saves pushed elements, but not changes to them afterwards', async function() {
+        const doc = await Test.findById(_id).select({ comments: { $slice: 1 } });
+        doc.comments.push({ text: 'fourth' });
+        doc.comments[1].text = 'changed';
+        await doc.save();
+        const { comments } = await Test.findById(_id).lean();
+        assert.deepEqual(comments.map(({ text }) => text), ['first', 'second', 'third', 'changed']);
+
+        // The pushed element has index 1 in the document, but 3 in the database
+        doc.comments[1].text = 'changed again';
+        await assert.rejects(doc.save(), DivergentArrayError);
+      });
+
       it('throws if elements that were not loaded would be removed', async function() {
         await assertDivergent({ 'nested.numbers': { $slice: 1 } }, doc => { doc.nested.numbers.splice(0, 1); });
         await assertDivergent({ 'comments.tags': { $slice: 1 } }, doc => { doc.comments[0].tags.splice(0, 1); });

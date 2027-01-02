@@ -54,6 +54,7 @@ declare module 'mongoose' {
     allowDiskUse(value: boolean): this;
 
     /** Appends new operators to this aggregate pipeline */
+    append(pipeline: PipelineStage[]): this;
     append(...args: PipelineStage[]): this;
 
     /**
@@ -151,6 +152,7 @@ declare module 'mongoose' {
     readConcern(level: string): this;
 
     /** Appends a new $redact operator to this aggregate pipeline. */
+    redact(expression: PipelineStage.Redact['$redact']): this;
     redact(expression: PipelineStage.Redact['$redact'], thenExpr: '$$DESCEND' | '$$PRUNE' | '$$KEEP' | AnyObject, elseExpr: '$$DESCEND' | '$$PRUNE' | '$$KEEP' | AnyObject): this;
 
     /** Appends a new $replaceRoot operator to this aggregate pipeline. */

@@ -2224,6 +2224,122 @@ describe('types.documentarray', function() {
     }
   });
 
+  describe('setting an element using a dotted path', function() {
+    let Test;
+
+    beforeEach(function() {
+      const itemSchema = new Schema({ name: String, qty: Number, tags: [String] });
+      Test = db.model('Test', new Schema({
+        items: [itemSchema],
+        orders: [{ items: [itemSchema] }]
+      }));
+    });
+
+    it('saves later changes to the element', async function() {
+      const { _id } = await Test.create({
+        items: [{ name: 'a' }, { name: 'b' }],
+        orders: [{ items: [] }, { items: [{ name: 'c' }, { name: 'd' }] }]
+      });
+      const doc = await Test.findById(_id).orFail();
+
+      doc.set('items.1', { name: 'new', qty: 1 });
+      doc.set('orders.1.items.1', { name: 'new', qty: 1 });
+      await doc.save();
+
+      doc.items[1].qty = 2;
+      doc.orders[1].items[1].qty = 2;
+      assert.deepStrictEqual(doc.$getChanges(), {
+        $set: { 'items.1.qty': 2, 'orders.1.items.1.qty': 2 }
+      });
+      doc.items[1].tags.push('sale');
+      await doc.save();
+
+      const fromDb = await Test.findById(_id).lean().orFail();
+      assert.deepStrictEqual(fromDb.items.map(item => item.qty), [undefined, 2]);
+      assert.deepStrictEqual(fromDb.items[1].tags, ['sale']);
+      assert.deepStrictEqual(fromDb.orders[1].items.map(item => item.qty), [undefined, 2]);
+    });
+
+    it('makes the element part of the array', async function() {
+      const doc = await Test.create({ items: [{ name: 'a' }, { name: 'b' }] });
+
+      doc.set('items.1', { name: 'new' });
+      const item = doc.items[1];
+      assert.strictEqual(item.parentArray(), doc.items);
+
+      doc.items.unshift({ name: 'first' });
+      item.name = 'changed';
+      await doc.save();
+      let fromDb = await Test.findById(doc._id).lean().orFail();
+      assert.deepStrictEqual(fromDb.items.map(item => item.name), ['first', 'a', 'changed']);
+
+      item.deleteOne();
+      await doc.save();
+      fromDb = await Test.findById(doc._id).lean().orFail();
+      assert.deepStrictEqual(fromDb.items.map(item => item.name), ['first', 'a']);
+    });
+
+    it('reports cast errors under the path of the element', async function() {
+      const doc = await Test.create({ items: [{ name: 'a' }, { name: 'b' }] });
+
+      doc.set('items.1', { qty: 'not a number' });
+      const err = await doc.validate().then(() => null, err => err);
+      assert.deepStrictEqual(Object.keys(err.errors), ['items.1.qty']);
+
+      doc.items[1].qty = 2;
+      await doc.validate();
+    });
+
+    it('does not move subdocs from other positions or documents', async function() {
+      const doc = await Test.create({ items: [{ name: 'a' }, { name: 'b' }] });
+      const other = await Test.create({ items: [{ name: 'other' }] });
+
+      doc.set('items.1', doc.items[0]);
+      doc.items[0].name = 'changed';
+      assert.deepStrictEqual(doc.items.map(item => item.name), ['changed', 'a']);
+
+      doc.set('items.1', other.items[0]);
+      doc.items[1].name = 'copy';
+      assert.strictEqual(other.items[0].name, 'other');
+      assert.strictEqual(other.items[0].parentArray(), other.items);
+
+      const created = doc.items.create({ name: 'created' });
+      doc.set('items.1', created);
+      assert.strictEqual(doc.items[1], created);
+      await doc.save();
+
+      const fromDb = await Test.findById(doc._id).lean().orFail();
+      assert.deepStrictEqual(fromDb.items.map(item => item.name), ['changed', 'created']);
+    });
+
+    it('keeps references to subdocs that were moved', async function() {
+      const doc = await Test.create({ items: [{ name: 'a' }, { name: 'b' }] });
+      const [first, second] = doc.items;
+
+      doc.set('items.0', second);
+      doc.set('items.1', first);
+      first.name = 'changed';
+      assert.strictEqual(doc.items[1], first);
+      await doc.save();
+
+      const fromDb = await Test.findById(doc._id).lean().orFail();
+      assert.deepStrictEqual(fromDb.items.map(item => item.name), ['b', 'changed']);
+    });
+
+    it('supports setters that spread the element', async function() {
+      const schema = new Schema({
+        items: [{ type: new Schema({ name: String }), set: v => ({ ...v, name: v.name.toUpperCase() }) }]
+      });
+      db.deleteModel(/Test/);
+      const doc = await db.model('Test', schema).create({ items: [{ name: 'a' }] });
+
+      doc.set('items.0', doc.items[0]);
+      await doc.save();
+      assert.strictEqual(doc.items[0].name, 'A');
+      assert.strictEqual(doc.items[0].parentArray(), doc.items);
+    });
+  });
+
   describe('overwriting a document array (gh-16673)', function() {
     let Test;
 

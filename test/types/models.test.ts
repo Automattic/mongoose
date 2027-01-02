@@ -634,6 +634,18 @@ async function gh12286() {
 }
 
 
+function translateAliases() {
+  const User = model('User', new Schema({ name: { type: String, alias: 'n' } }));
+  const fields = { n: 'Ann', name: 'Anna' };
+
+  User.translateAliases(fields);
+  User.translateAliases(fields, true);
+  User.translateAliases(fields, false);
+  User.translateAliases(fields, undefined);
+  expect<Parameters<typeof User.translateAliases>>().type.toBe<[any]>();
+  expect(User.translateAliases).type.not.toBeCallableWith(fields, 'false');
+}
+
 function gh12332() {
   interface IUser{
     age: number

@@ -791,6 +791,7 @@ declare module 'mongoose' {
     discriminators: { [name: string]: Model<any> } | undefined;
 
     /** Translate any aliases fields/conditions so the final query or document object is pure */
+    translateAliases(raw: any, errorOnDuplicates: boolean | undefined): any;
     translateAliases(raw: any): any;
 
     /** Creates a `distinct` query: returns the distinct values of the given `field` that match `filter`. */

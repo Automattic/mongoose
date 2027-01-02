@@ -12,6 +12,14 @@ describe('castNumber()', function() {
     assert.strictEqual(castNumber('3.14'), 3.14);
   });
 
+  it('returns null for empty and whitespace-only strings', function() {
+    assert.strictEqual(castNumber(''), null);
+    assert.strictEqual(castNumber(' '), null);
+    assert.strictEqual(castNumber(' \t\n '), null);
+    // Strings with actual digits still cast, surrounding whitespace included
+    assert.strictEqual(castNumber(' 42 '), 42);
+  });
+
   it('returns null when given null', function() {
     assert.strictEqual(castNumber(null), null);
   });

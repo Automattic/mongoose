@@ -247,6 +247,18 @@ describe('Double', function() {
       assert.deepStrictEqual(doc.myDouble, null);
     });
 
+    it('casts whitespace-only string to null', function() {
+      const schema = new Schema({
+        myDouble: Schema.Types.Double
+      });
+      const Test = mongoose.model('Test', schema);
+
+      const doc = new Test({
+        myDouble: ' \t\n '
+      });
+      assert.deepStrictEqual(doc.myDouble, null);
+    });
+
     it('supports valueOf() function ', function() {
       const schema = new Schema({
         myDouble: Schema.Types.Double

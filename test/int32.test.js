@@ -267,6 +267,18 @@ describe('Int32', function() {
       assert.strictEqual(doc.myInt, null);
     });
 
+    it('casts whitespace-only string to null', function() {
+      const schema = new Schema({
+        myInt: Schema.Types.Int32
+      });
+      const Test = mongoose.model('Test', schema);
+
+      const doc = new Test({
+        myInt: ' \t\n '
+      });
+      assert.strictEqual(doc.myInt, null);
+    });
+
     it('supports valueOf() function ', function() {
       const schema = new Schema({
         myInt: Schema.Types.Int32

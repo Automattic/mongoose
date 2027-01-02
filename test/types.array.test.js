@@ -177,6 +177,25 @@ describe('types array', function() {
       assert.equal(doc.decimals.indexOf(Decimal128.fromString('NaN')), 4);
     });
 
+    it('matches nested arrays by value', function() {
+      const Test = db.model('Test', new Schema({ points: [[Number]], decimals: [[Schema.Types.Decimal128]], mixed: [] }));
+      const doc = new Test({
+        points: [[1, 2], [3, 4], [1, 2]],
+        decimals: [['1.50'], ['2.5']],
+        mixed: [1, '1,2', [1, 2], [[1], new Date(5)]]
+      });
+
+      assert.equal(doc.points.indexOf([1, 2]), 0);
+      assert.equal(doc.points.indexOf([1, 2], 1), 2);
+      assert.equal(doc.points.indexOf([2, 1]), -1);
+      assert.equal(doc.points.indexOf([1]), -1);
+      assert.equal(doc.points.includes([3, 4]), true);
+      assert.equal(doc.decimals.indexOf([mongoose.Types.Decimal128.fromString('1.5')]), 0);
+      assert.equal(doc.mixed.indexOf([1]), -1);
+      assert.equal(doc.mixed.indexOf([1, 2]), 2);
+      assert.equal(doc.mixed.indexOf([[1], new Date(5)]), 3);
+    });
+
     it('matches Double and Decimal128 values only against the same type', function() {
       const Test = db.model('Test', new Schema({ mixed: [] }));
       const { Decimal128, Double } = mongoose.Types;
@@ -796,6 +815,21 @@ describe('types array', function() {
       assert.deepStrictEqual(ids.map(id => id.toString()), [uuid2, uuid3]);
     });
 
+    it('removes nested arrays', async function() {
+      const Test = db.model('Test', new Schema({ points: [[Number]] }));
+      const { _id } = await Test.create({ points: [[1, 2], [3, 4]] });
+
+      let doc = await Test.findById(_id).orFail();
+      doc.points.pull([1, 2]);
+      assert.deepStrictEqual(doc.toObject().points, [[3, 4]]);
+      // `$pullAll` and `$push` can't be combined, so this sends the whole local array
+      doc.points.push([5, 6]);
+      await doc.save();
+
+      doc = await Test.findById(_id).orFail();
+      assert.deepStrictEqual(doc.toObject().points, [[3, 4], [5, 6]]);
+    });
+
     it('removes Decimal128, Double and Buffer values that are equal but not the same instance', async function() {
       const Test = db.model('Test', new Schema({
         decimals: [Schema.Types.Decimal128],
@@ -1272,6 +1306,15 @@ describe('types array', function() {
       const added = doc.ids.addToSet(uuid1, new mongoose.Types.UUID(uuid2), uuid3);
       assert.deepStrictEqual(added.map(id => id.toString()), [uuid3]);
       assert.deepStrictEqual(doc.ids.map(id => id.toString()), [uuid1, uuid2, uuid3]);
+    });
+
+    it('skips nested arrays that are already in the array', function() {
+      const Test = db.model('Test', new Schema({ points: [[Number]] }));
+      const doc = new Test({ points: [[1, 2]] });
+
+      const added = doc.points.addToSet([1, 2], [3, 4]);
+      assert.equal(added.length, 1);
+      assert.deepStrictEqual(doc.toObject().points, [[1, 2], [3, 4]]);
     });
 
     it('skips Decimal128, Double and Buffer values that are already in the array', function() {

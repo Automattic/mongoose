@@ -1477,6 +1477,30 @@ describe('connections:', function() {
       await conn.dropCollection('gh16796_other');
       await conn.close();
     });
+
+    for (const testCase of [
+      { name: 'schema', schemaOptions: { autoCreate: false }, connectionOptions: {} },
+      { name: 'connection', schemaOptions: {}, connectionOptions: { autoCreate: false } },
+      { name: 'schema with bufferCommands false', schemaOptions: { autoCreate: false, bufferCommands: false }, connectionOptions: {} }
+    ]) {
+      it(`rebuilds indexes after reconnecting with autoCreate false on ${testCase.name} (gh-17060)`, async function() {
+        const conn = await mongoose.createConnection(start.uri, testCase.connectionOptions).asPromise();
+        await conn.dropDatabase();
+
+        const Test = conn.model('Gh17060', new Schema({ name: { type: String, unique: true } }, testCase.schemaOptions));
+        await Test.init();
+        await conn.dropDatabase();
+
+        await conn.close();
+        await conn.openUri(start.uri);
+        await Test.init();
+
+        const indexes = await Test.listIndexes();
+        assert.deepStrictEqual(indexes.map(index => index.name).sort(), ['_id_', 'name_1']);
+        await conn.dropDatabase();
+        await conn.close();
+      });
+    }
   });
 
   describe('Connection#syncIndexes() (gh-10893) (gh-11039)', () => {

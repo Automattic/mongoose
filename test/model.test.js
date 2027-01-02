@@ -8966,6 +8966,45 @@ describe('Model', function() {
       });
     });
 
+    it('uses the stored discriminator value to apply defaults to POJOs', function() {
+      const Test = db.model('Test', new Schema({
+        active: { type: Boolean, default: true },
+        count: { type: Number, default: 1 }
+      }, { discriminatorKey: 'kind', _id: false }));
+
+      Test.discriminator('Click', new Schema({
+        count: { type: Number, default: 0 }
+      }, { _id: false }), 'click');
+
+      const obj = { kind: 'click' };
+      assert.strictEqual(Test.applyDefaults(obj), obj);
+      assert.deepStrictEqual(obj, { kind: 'click', active: true, count: 0 });
+
+      obj.count = null;
+      Test.applyDefaults(obj);
+      assert.strictEqual(obj.count, null);
+
+      assert.deepStrictEqual(Test.applyDefaults({ kind: 'unknown' }), { kind: 'unknown', active: true, count: 1 });
+    });
+
+    it('applies discriminator defaults to nested POJOs and document arrays', function() {
+      const item = new Schema({ kind: Number }, { discriminatorKey: 'kind', _id: false });
+      item.discriminator('Click', new Schema({
+        count: { type: Number, default: 1 }
+      }, { _id: false }), { value: 0 });
+
+      const Test = db.model('Test', new Schema({ item, items: [item] }, { _id: false }));
+
+      const obj = { item: { kind: 0 }, items: [null, { kind: 0 }, { kind: 1 }] };
+      const expected = new Test(obj).toObject();
+
+      Test.applyDefaults(obj);
+
+      assert.strictEqual(obj.item.count, 1);
+      assert.strictEqual(obj.items[1].count, 1);
+      assert.deepStrictEqual(obj, expected);
+    });
+
     it('does not replace explicitly null nested paths on POJOs', function() {
       const Test = db.model('Test', mongoose.Schema({
         _id: false,

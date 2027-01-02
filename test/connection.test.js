@@ -1423,6 +1423,32 @@ describe('connections:', function() {
       await conn.close();
     });
 
+    it('builds indexes after reconnecting if `autoCreate` is false (gh-17060)', async function() {
+      for (const [schemaOptions, connectionOptions] of [[{ autoCreate: false }, {}], [{}, { autoCreate: false }]]) {
+        const conn = await mongoose.createConnection(start.uri, connectionOptions).asPromise();
+        const schema = new Schema({ name: { type: String, index: true } }, { ...schemaOptions, collection: 'gh17060' });
+        const Test = conn.model('Test', schema);
+        await Test.init();
+        await conn.db.dropCollection('gh17060');
+        await conn.close();
+
+        await conn.openUri(start.uri, connectionOptions);
+        await Test.init();
+
+        const indexes = await Test.collection.listIndexes().toArray();
+        assert.deepEqual(indexes.map(index => index.name), ['_id_', 'name_1']);
+        await conn.db.dropCollection('gh17060');
+        await conn.close();
+      }
+    });
+
+    it('does not wait for a connection in init() if there is nothing to create (gh-17060)', async function() {
+      const conn = mongoose.createConnection();
+      const schema = new Schema({ name: String }, { autoCreate: false, autoIndex: false });
+
+      await conn.model('Test', schema).init();
+    });
+
     it('re-runs init() if running setClient() after disconnecting (gh-12047)', async function() {
       const conn = await mongoose.createConnection(start.uri).asPromise();
 

@@ -383,6 +383,86 @@ describe('Union', function() {
     assert.ok(overlappingValidate({ _id: '0'.repeat(24), test: 42 }));
   });
 
+  it('toJSONSchema() allows null for optional values nested in a member', function() {
+    const memberSchema = new Schema({
+      name: { type: String, required: true },
+      nickname: String,
+      tags: [String],
+      limits: { type: Map, of: Number }
+    }, { _id: false });
+    const schema = new Schema({
+      test: {
+        type: 'Union',
+        of: [memberSchema, [Number], { type: Map, of: Boolean }]
+      },
+      docs: {
+        type: 'Union',
+        of: [[memberSchema], Number]
+      }
+    }, { _id: false });
+
+    const memberProperties = {
+      name: { type: 'string' },
+      nickname: { type: ['string', 'null'] },
+      tags: { type: ['array', 'null'], items: { type: ['string', 'null'] } },
+      limits: { type: ['object', 'null'], additionalProperties: { type: ['number', 'null'] } }
+    };
+    assert.deepStrictEqual(schema.toJSONSchema(), {
+      type: 'object',
+      properties: {
+        test: {
+          anyOf: [
+            { type: 'null' },
+            { type: 'object', required: ['name'], properties: memberProperties },
+            { type: 'array', items: { type: ['number', 'null'] } },
+            { type: 'object', additionalProperties: { type: ['boolean', 'null'] } }
+          ]
+        },
+        docs: {
+          anyOf: [
+            { type: 'null' },
+            { type: 'array', items: { type: 'object', required: ['name'], properties: memberProperties } },
+            { type: 'number' }
+          ]
+        }
+      }
+    });
+
+    const memberBsonProperties = {
+      name: { bsonType: 'string' },
+      nickname: { bsonType: ['string', 'null'] },
+      tags: { bsonType: ['array', 'null'], items: { bsonType: ['string', 'null'] } },
+      limits: { bsonType: ['object', 'null'], additionalProperties: { bsonType: ['number', 'null'] } }
+    };
+    assert.deepStrictEqual(schema.toJSONSchema({ useBsonType: true }), {
+      properties: {
+        test: {
+          anyOf: [
+            { bsonType: 'null' },
+            { bsonType: 'object', required: ['name'], properties: memberBsonProperties },
+            { bsonType: 'array', items: { bsonType: ['number', 'null'] } },
+            { bsonType: 'object', additionalProperties: { bsonType: ['bool', 'null'] } }
+          ]
+        },
+        docs: {
+          anyOf: [
+            { bsonType: 'null' },
+            { bsonType: 'array', items: { bsonType: ['object', 'null'], required: ['name'], properties: memberBsonProperties } },
+            { bsonType: 'number' }
+          ]
+        }
+      }
+    });
+
+    const validate = new Ajv({ allowUnionTypes: true }).compile(schema.toJSONSchema());
+
+    assert.ok(validate({ test: { name: 'foo', nickname: null } }));
+    assert.ok(validate({ test: [1, null] }));
+    assert.ok(validate({ docs: [{ name: 'foo', nickname: null }] }));
+    assert.ok(!validate({ docs: [{ name: null }] }));
+    assert.ok(!validate({ docs: [{ nickname: 'foo' }] }));
+  });
+
   it('clears array atomics on union paths after save', async function() {
     const schema = new Schema({
       test: {

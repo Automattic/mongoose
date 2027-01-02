@@ -4324,6 +4324,24 @@ describe('schema', function() {
       assert.ok(validate({ _id: '0'.repeat(24), tags: ['javascript'], coordinates: [[0, 0]], docArr: [{}] }));
     });
 
+    it('allows null elements in a required document array', async function() {
+      const item = new Schema({ name: { type: String, required: true } }, { _id: false });
+      const schema = new Schema({ items: { type: [item], required: true } });
+      await db.createCollection(collectionName, {
+        validator: { $jsonSchema: schema.toJSONSchema({ useBsonType: true }) }
+      });
+      const Test = db.model('Test', schema, collectionName);
+      const doc = await Test.create({ items: [null, { name: 'test' }] });
+
+      const validate = new Ajv().compile(schema.toJSONSchema());
+      const obj = doc.toJSON({ flattenObjectIds: true });
+      assert.strictEqual(obj.items[0], null);
+      assert.ok(validate(obj));
+      assert.ok(!validate({ ...obj, items: null }));
+      assert.ok(!validate({ ...obj, items: [{}] }));
+      assert.ok(!validate({ ...obj, items: [42] }));
+    });
+
     it('handles nested paths and subdocuments', async function() {
       const schema = new Schema({
         name: {

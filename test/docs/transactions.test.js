@@ -845,6 +845,50 @@ describe('transactions', function() {
     assert.equal(doc.items.length, 3);
   });
 
+  it('transaction() keeps $position, $slice and $sort of a $push between retries', async function() {
+    db.deleteModel(/Test/);
+    const Test = db.model('Test', new Schema({
+      position: [Number],
+      slice: [Number],
+      sort: [Number],
+      subdocs: [new Schema({ name: String }, { _id: false })]
+    }));
+
+    await Test.createCollection();
+    await Test.deleteMany({});
+
+    const { _id } = await Test.create({
+      position: [1, 2],
+      slice: [1, 2],
+      sort: [1, 2],
+      subdocs: [{ name: 'a' }]
+    });
+
+    const doc = await Test.findById(_id);
+    doc.position.push({ $each: [0], $position: 0 });
+    doc.slice.push({ $each: [3], $slice: -2 });
+    doc.sort.push({ $each: [0], $sort: 1 });
+    doc.subdocs.push({ $each: [{ name: 'b' }], $position: 0 });
+
+    let i = 0;
+    await db.transaction(async(session) => {
+      await doc.save({ session });
+      if (++i < 3) {
+        throw new mongoose.mongo.MongoServerError({
+          errorLabels: ['TransientTransactionError']
+        });
+      }
+    });
+
+    assert.equal(i, 3);
+
+    const fromDb = await Test.findById(_id).lean();
+    assert.deepStrictEqual(fromDb.position, [0, 1, 2]);
+    assert.deepStrictEqual(fromDb.slice, [2, 3]);
+    assert.deepStrictEqual(fromDb.sort, [0, 1, 2]);
+    assert.deepStrictEqual(fromDb.subdocs, [{ name: 'b' }, { name: 'a' }]);
+  });
+
   it('doesnt apply schema write concern to transaction operations (gh-11382)', async function() {
     db.deleteModel(/Test/);
     const Test = db.model('Test', Schema({ status: String }, { writeConcern: { w: 'majority' } }));
